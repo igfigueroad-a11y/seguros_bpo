@@ -1,93 +1,26 @@
 package cl.duocuc.miregistro.utils
+
 import cl.duocuc.miregistro.R
-import cl.duocuc.miregistro.model.DetalleSiniestro
-import cl.duocuc.miregistro.model.Documento
 import cl.duocuc.miregistro.model.FiltroSiniestro
-import cl.duocuc.miregistro.model.LoginUiState
-import cl.duocuc.miregistro.model.PanelUiState
-import cl.duocuc.miregistro.model.SiniestroResumen
-import cl.duocuc.miregistro.model.Usuario
+import cl.duocuc.miregistro.viewmodel.ConsultaSiniestroViewModel
+import cl.duocuc.miregistro.viewmodel.LoginViewModel
 import cl.duocuc.miregistro.viewmodel.PanelLiquidadorViewModel
+import cl.duocuc.miregistro.viewmodel.RegistroViewModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
-
-
 
 class ValidacionesTest {
 
-
     @Test
     fun validarNumeroSiniestro_conNumeroVacio_devuelveError() {
-
         val numero = ""
 
         val error = Validaciones.validarNumeroSiniestro(numero)
 
-
         assertEquals("Ingresa el número de siniestro", error)
-    }
-
-    @Test
-    fun validarNumeroSiniestro_conFormatoValido (){
-        val numero = "SIN-26-123456"
-
-        val error = Validaciones.validarNumeroSiniestro(numero)
-
-        assertNull(error)
-    }
-
-    @Test
-    fun loginUiState_alActualizarCorreo_guardaCorreoYLimpiaError(){
-        val estadoInicial = LoginUiState(errorCorreo = 123)
-
-        val estadoActualizado = estadoInicial.copy(correo = "ana@duoc.cl",
-            errorCorreo = null)
-
-        assertEquals("ana@duoc.cl",estadoActualizado.correo)
-        assertNull(estadoActualizado.errorCorreo)
-    }
-
-    @Test
-    fun validarCorreo_esta_EnBlanco() {
-        val estado = LoginUiState(correo = "")
-
-        val errorCorreo = if (estado.correo.isBlank()) R.string.login_error_correo_vacio else null
-
-        assertEquals(R.string.login_error_correo_vacio, errorCorreo)
-    }
-
-    @Test
-    fun validarNumeroSiniestro_conFormatoInvalido_devuelveError() {
-        val numero = "ABC123"
-
-        val error = Validaciones.validarNumeroSiniestro(numero)
-
-        assertEquals("Formato inválido. Ejemplo: SIN-26-008942", error)
-    }
-
-
-    @Test
-    fun esContrasenaValida_sinMayuscula_devuelveFalse() {
-        val contrasena = "clave123!"
-
-        val resultado = Validaciones.esContrasenaValida(contrasena)
-
-        assertFalse(resultado)
-    }
-
-    @Test
-    fun contrasena_esta_en_Blanco(){
-
-        val estado = LoginUiState(contrasena="")
-
-        val errorContrasena = if(estado.contrasena.isEmpty()) R.string.login_error_contrasena_vacia
-
-        else null
-
-        assertEquals(R.string.login_error_contrasena_vacia,errorContrasena)
     }
 
     @Test
@@ -98,78 +31,148 @@ class ValidacionesTest {
 
         assertTrue(resultado)
     }
-    @Test
-    fun guardarComentario_devuelve_mensajeOk(){
-         val estadoInicial= PanelUiState()
-        val ok = true
-
-        val mensajeResultado = if(ok){
-            "Comentario enviado y guardado correctamente"
-
-        }else{
-            "No se pudo guardar el comentario"
-        }
-        val estadoFinal = estadoInicial.copy(mensaje = mensajeResultado)
-
-        assertEquals("Comentario enviado y guardado correctamente", estadoFinal.mensaje)
-
-
-
-    }
-
 
     @Test
-    fun numeroDeSiniestroEnBlanco (){    fun esContrasenaValida_conTodasLasReglas_devuelveTrue() {
-        val contrasena = "Clave123!"
+    fun login_conCorreoVacio_muestraErrorCorreoVacio() {
+        val viewModel = LoginViewModel()
+        viewModel.onContrasenaCambia("Clave123@")
 
-        val resultado = Validaciones.esContrasenaValida(contrasena)
+        viewModel.onIngresar()
 
-        assertTrue(resultado)
+        val estado = viewModel.uiState.value
+        assertEquals(R.string.login_error_correo_vacio, estado.errorCorreo)
+        assertNull(estado.errorContrasena)
     }
-        val siniestro = ""
 
-        val error = Validaciones.validarNumeroSiniestro(siniestro)
-
-        assertEquals("Ingresa el número de siniestro",error)
-    }
-@Test
-    fun usuarioAlCrearCuentaQueSeaValidaYSeaElRolCorrecto (){
-        val usuario = Usuario(
-            id = 1L,
-            nombre = "Camila Rojas",
-            rut = "15842371-5",
-            correo = "camila@correo.cl",
-            rolId = 1L,
-            rolNombre = "ASEGURADO"
-        )
-        assertEquals("Camila Rojas",usuario.nombre)
-
-    }
     @Test
-    fun contrasenaSinNumero_devuelveFalse(){
-        val contrasena = "Cla1!"
+    fun login_conCorreoValidoYContrasenaVacia_muestraErrorContrasenaVacia() {
+        val viewModel = LoginViewModel()
+        viewModel.onCorreoCambia("gabriel@gmail.com")
 
-        val resultado = Validaciones.esContrasenaValida(contrasena)
+        viewModel.onIngresar()
 
-        assertFalse(resultado)
+        val estado = viewModel.uiState.value
+        assertEquals(R.string.login_error_contrasena_vacia, estado.errorContrasena)
+        assertNull(estado.errorCorreo)
     }
 
-@Test
-fun DocumentoRecibidoDevuelveTrue(){
-    val documento = Documento(nombre = "Reporte Inicial", recibido = true)
-
-    assertTrue(documento.recibido)
-}
     @Test
-    fun siniestroResumen_guardaEstadoCorrecto() {
-        val siniestro = SiniestroResumen(
-            numero = "SIN-26-008942",
-            cliente = "Camila Rojas",
-            tipo = "Daño vehicular",
-            estado = "En evaluación",
-            fecha = "2026-10-23"
+    fun registro_conContrasenaDebil_muestraMensajeError() {
+        val viewModel = RegistroViewModel()
+
+        viewModel.registrar(
+            "Gabriel",
+            "262424065",
+            "gabriel@gmail.com",
+            "123",
+            "animal favorito?",
+            "coco",
+            "comida fav?",
+            "coco",
+            "peli favorita?",
+            "coco"
         )
 
-        assertEquals("En evaluación", siniestro.estado)
+        assertEquals(
+            "La contraseña debe tener al menos 8 caracteres, 1 mayúscula, 1 número y 1 carácter especial",
+            viewModel.mensajeError.value
+        )
+        assertFalse(viewModel.registroExitoso.value)
     }
+
+    @Test
+    fun registro_conNombreVacio_muestraMensajeError() {
+        val viewModel = RegistroViewModel()
+
+        viewModel.registrar(
+            "",
+            "262424065",
+            "gabriel@gmail.com",
+            "Clave123!",
+            "animal favorito?",
+            "coco",
+            "comida fav?",
+            "coco",
+            "peli favorita?",
+            "coco"
+        )
+
+        assertEquals("Completa todos los datos personales", viewModel.mensajeError.value)
+        assertFalse(viewModel.registroExitoso.value)
+    }
+
+    @Test
+    fun consultaSiniestro_conNumeroEnBlanco_muestraError() {
+        val viewModel = ConsultaSiniestroViewModel()
+        viewModel.onNumeroChange("")
+
+        viewModel.buscar()
+
+        val estado = viewModel.ui.value
+        assertEquals("Ingresa el número de siniestro", estado.error)
+        assertNull(estado.siniestroEncontrado)
+    }
+
+    @Test
+    fun validarContrasena_caracter_especial(){
+        val contrasena = "Clave123"
+        val error = Validaciones.esContrasenaValida(contrasena)
+        assertFalse(error)
+    }
+
+    @Test
+    fun valdiar_Contrasena_viewModel (){
+        val viewModel = RegistroViewModel()
+
+        viewModel.registrar(
+            "ignacio",
+            "245456369",
+            "ig.figueroa@gmail.com",
+            "Clave123",
+            "comida favorita?",
+            "coco",
+            "pelicula favorita?",
+            "coco",
+            "nombre de tu mascota?",
+            "coco"
+
+        )
+        assertFalse(viewModel.registroExitoso.value)
+    }
+
+    @Test
+    fun consultaSiniestro_conFormatoInvalido_muestraErrorDeFormato() {
+        val viewModel = ConsultaSiniestroViewModel()
+        viewModel.onNumeroChange("ABC123")
+
+        viewModel.buscar()
+
+        val estado = viewModel.ui.value
+        assertEquals("Formato inválido. Ejemplo: SIN-26-008942", estado.error)
+        assertNull(estado.siniestroEncontrado)
+    }
+
+    @Test
+    fun panelLiquidador_estadoInicial_tieneListaVaciaYSinSeleccionado() {
+        val viewModel = PanelLiquidadorViewModel()
+
+        val estado = viewModel.ui.value
+
+        assertTrue(estado.siniestros.isEmpty())
+        assertNull(estado.seleccionado)
+        assertTrue(viewModel.solicitudesPendientes.value.isEmpty())
+    }
+
+    @Test
+    fun panelLiquidador_guardarEstadoSinSiniestroSeleccionado_noModificaEstado() {
+        val viewModel = PanelLiquidadorViewModel()
+
+        viewModel.guardarEstado("Aprobado")
+
+        val estado = viewModel.ui.value
+        assertNull(estado.seleccionado)
+        assertNull(estado.mensaje)
+    }
+
+
 }

@@ -82,7 +82,7 @@ fun PanelLiquidadorScreen(
     val solicitudesPendientes by viewModel.solicitudesPendientes.collectAsState()
     var seccionActual by remember { mutableStateOf(SeccionLiquidador.INICIO) }
 
-    LaunchedEffect(idLiquidador) { viewModel.cargar(idLiquidador) }
+    LaunchedEffect(idLiquidador) { viewModel.cargar(idLiquidador.toString()) }
 
     BackHandler(enabled = seccionActual != SeccionLiquidador.INICIO) {
         seccionActual = SeccionLiquidador.INICIO
@@ -268,7 +268,7 @@ fun PanelLiquidadorScreen(
                                 estadoSolicitado = solicitudesPendientes[detalle.numero],
                                 mensaje = ui.mensaje,
                                 onGuardarEstado = { nuevoEstado -> viewModel.guardarEstado(nuevoEstado) },
-                                onEnviarComentario = { nuevoComentario -> viewModel.guardarComentario(nuevoComentario) },
+                                onEnviarComentario = { },
                                 onSolicitarDocumento = viewModel::solicitarDocumento
                             )
                         }

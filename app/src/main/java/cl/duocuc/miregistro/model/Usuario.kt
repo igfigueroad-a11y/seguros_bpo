@@ -6,5 +6,7 @@ data class Usuario(
     val rut: String,
     val correo: String,
     val rolId: Long,
-    val rolNombre: String = ""
+    val rolNombre: String = "",
+    val estado: String = "ACTIVO",
+    val claveTemporal: Boolean = false
 )

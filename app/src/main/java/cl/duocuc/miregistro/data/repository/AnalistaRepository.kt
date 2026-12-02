@@ -1,6 +1,8 @@
 package cl.duocuc.miregistro.data.repository
 
 import android.content.Context
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.data.SiniestroAdmin
 import cl.duocuc.miregistro.data.SolicitudCambioEstado
 import cl.duocuc.miregistro.data.SolicitudRegistro
@@ -8,15 +10,20 @@ import cl.duocuc.miregistro.data.UsuarioDbHelper
 import cl.duocuc.miregistro.data.remote.AnalistaApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
 import cl.duocuc.miregistro.data.remote.dto.AsignarLiquidadorRequestDto
+import cl.duocuc.miregistro.data.remote.dto.AutorizarAseguradoRequestDto
 import cl.duocuc.miregistro.data.remote.dto.LiquidadorResumenDto
 import cl.duocuc.miregistro.data.remote.dto.SiniestroAnalistaDto
+import cl.duocuc.miregistro.data.remote.dto.UsuarioRemotoDto
 import cl.duocuc.miregistro.model.Usuario
+import org.json.JSONObject
 
- class AnalistaRepository(
+class AnalistaRepository(
     context: Context,
     private val api: AnalistaApi = RetrofitClient.analistaApi,
-    private val usarBackend: Boolean = false,
-    private val tokenProvider: () -> String? = { null }
+    private val usarBackend: Boolean = true,
+    private val tokenProvider: () -> String? = {
+        SesionPreferencias(context).leerToken().ifBlank { SesionUsuario.token }
+    }
 ) {
     private val db = UsuarioDbHelper(context)
 
@@ -24,8 +31,10 @@ import cl.duocuc.miregistro.model.Usuario
         if (usarBackend) {
             val token = tokenProvider()
             if (!token.isNullOrBlank()) {
-                val res = api.listarSiniestros(RetrofitClient.bearer(token), estadoFiltro)
-                if (res.isSuccessful) {
+                val res = runCatching {
+                    api.listarSiniestros(RetrofitClient.bearer(token), estadoFiltro)
+                }.getOrNull()
+                if (res != null && res.isSuccessful) {
                     return res.body().orEmpty().map { it.aSiniestroAdmin() }
                 }
             }
@@ -37,8 +46,10 @@ import cl.duocuc.miregistro.model.Usuario
         if (usarBackend) {
             val token = tokenProvider()
             if (!token.isNullOrBlank()) {
-                val res = api.listarLiquidadores(RetrofitClient.bearer(token))
-                if (res.isSuccessful) {
+                val res = runCatching {
+                    api.listarLiquidadores(RetrofitClient.bearer(token))
+                }.getOrNull()
+                if (res != null && res.isSuccessful) {
                     return res.body().orEmpty().map { it.aUsuarioLiquidador() }
                 }
             }
@@ -51,6 +62,17 @@ import cl.duocuc.miregistro.model.Usuario
     }
 
     suspend fun obtenerSolicitudesCuenta(): List<SolicitudRegistro> {
+        if (usarBackend) {
+            val token = tokenProvider()
+            if (!token.isNullOrBlank()) {
+                val res = runCatching {
+                    api.listarUsuariosPendientes(RetrofitClient.bearer(token))
+                }.getOrNull()
+                if (res != null && res.isSuccessful) {
+                    return res.body().orEmpty().map { it.aSolicitudRegistro() }
+                }
+            }
+        }
         return db.listarSolicitudesPendientes()
     }
 
@@ -58,12 +80,14 @@ import cl.duocuc.miregistro.model.Usuario
         if (usarBackend) {
             val token = tokenProvider()
             if (!token.isNullOrBlank()) {
-                val res = api.asignarLiquidador(
-                    authorization = RetrofitClient.bearer(token),
-                    numero = numeroSiniestro,
-                    request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
-                )
-                return res.isSuccessful
+                val res = runCatching {
+                    api.asignarLiquidador(
+                        authorization = RetrofitClient.bearer(token),
+                        numero = numeroSiniestro,
+                        request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
+                    )
+                }.getOrNull()
+                return res?.isSuccessful == true
             }
             return false
         }
@@ -79,11 +103,62 @@ import cl.duocuc.miregistro.model.Usuario
     }
 
     suspend fun aprobarSolicitudCuenta(idAnalista: Long, idUsuarioSolicitud: Long): String? {
+        if (usarBackend) {
+            val token = tokenProvider()
+            if (!token.isNullOrBlank()) {
+                return ejecutarAutorizacion(
+                    token = token,
+                    idUsuario = idUsuarioSolicitud,
+                    aprobado = true,
+                    observacion = "Aprobado por analista"
+                )
+            }
+        }
         return db.aprobarSolicitudRegistro(idAnalista, idUsuarioSolicitud)
     }
 
     suspend fun desaprobarSolicitudCuenta(idAnalista: Long, idUsuarioSolicitud: Long): String? {
+        if (usarBackend) {
+            val token = tokenProvider()
+            if (!token.isNullOrBlank()) {
+                return ejecutarAutorizacion(
+                    token = token,
+                    idUsuario = idUsuarioSolicitud,
+                    aprobado = false,
+                    observacion = "Rechazado por analista"
+                )
+            }
+        }
         return db.desaprobarSolicitudRegistro(idAnalista, idUsuarioSolicitud)
+    }
+
+    private suspend fun ejecutarAutorizacion(
+        token: String,
+        idUsuario: Long,
+        aprobado: Boolean,
+        observacion: String
+    ): String? {
+        return try {
+            val res = api.autorizarUsuario(
+                authorization = RetrofitClient.bearer(token),
+                id = idUsuario,
+                request = AutorizarAseguradoRequestDto(
+                    aprobado = aprobado,
+                    observacion = observacion
+                )
+            )
+            if (res.isSuccessful) {
+                null
+            } else {
+                val raw = res.errorBody()?.string()
+                val msg = runCatching {
+                    JSONObject(raw ?: "").optString("mensaje")
+                }.getOrDefault("")
+                msg.ifBlank { "Error al autorizar usuario (${res.code()})" }
+            }
+        } catch (e: Exception) {
+            e.message ?: "No se pudo conectar con analista-service"
+        }
     }
 
     private fun SiniestroAnalistaDto.aSiniestroAdmin(): SiniestroAdmin {
@@ -98,8 +173,8 @@ import cl.duocuc.miregistro.model.Usuario
         return SiniestroAdmin(
             numero = numero,
             tipo = tipo ?: "Siniestro",
-            descripcion = "",
-            fecha = fechaCreacion ?: "",
+            descripcion = descripcion ?: "",
+            fecha = fechaSiniestro ?: fechaCreacion ?: "",
             estado = estadoVisible,
             placa = "",
             prioridad = "Media",
@@ -115,8 +190,18 @@ import cl.duocuc.miregistro.model.Usuario
             nombre = nombre,
             rut = "",
             correo = correo,
-            rolId = 2,
+            rolId = 2L,
             rolNombre = "LIQUIDADOR"
+        )
+    }
+
+    private fun UsuarioRemotoDto.aSolicitudRegistro(): SolicitudRegistro {
+        return SolicitudRegistro(
+            idUsuario = id,
+            nombre = nombre,
+            rut = rut,
+            correo = correo,
+            cantidadSiniestros = 0
         )
     }
 }

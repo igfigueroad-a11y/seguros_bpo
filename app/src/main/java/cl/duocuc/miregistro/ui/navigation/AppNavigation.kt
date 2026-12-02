@@ -19,8 +19,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.data.UsuarioDbHelper
 import cl.duocuc.miregistro.ui.screens.AdjuntarEvidenciaScreen
+import cl.duocuc.miregistro.ui.screens.CambiarClaveTemporalScreen
 import cl.duocuc.miregistro.ui.screens.ConsultaSiniestroScreen
 import cl.duocuc.miregistro.ui.screens.DetalleSiniestroScreen
 import cl.duocuc.miregistro.ui.screens.EditarPerfilScreen
@@ -28,6 +30,7 @@ import cl.duocuc.miregistro.ui.screens.EditarPerfilStaffScreen
 import cl.duocuc.miregistro.ui.screens.InicioAseguradoScreen
 import cl.duocuc.miregistro.ui.screens.LoginScreen
 import cl.duocuc.miregistro.ui.screens.NuevaContrasenaScreen
+import cl.duocuc.miregistro.ui.screens.PanelAdminScreen
 import cl.duocuc.miregistro.ui.screens.PanelAnalistaScreen
 import cl.duocuc.miregistro.ui.screens.PanelLiquidadorScreen
 import cl.duocuc.miregistro.ui.screens.RecuperarClaveScreen
@@ -60,10 +63,12 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             LoginScreen(
                 onLoginExitoso = { usuario ->
                     bienvenidaMostrada = false
-                    val destino = when (usuario.rolNombre) {
-                        "LIQUIDADOR" -> "panel/${usuario.id}"
-                        "ANALISTA" -> "analista/${usuario.id}"
-                        "ASEGURADO" -> "consulta/${usuario.id}"
+                    val destino = when {
+                        usuario.claveTemporal -> "cambiar_clave_temporal"
+                        usuario.rolNombre == "ADMIN" -> "admin"
+                        usuario.rolNombre == "LIQUIDADOR" -> "panel/${usuario.id}"
+                        usuario.rolNombre == "ANALISTA" -> "analista/${usuario.id}"
+                        usuario.rolNombre == "ASEGURADO" -> "consulta/${usuario.id}"
                         else -> "home_temporal"
                     }
                     navController.navigate(destino) {
@@ -72,6 +77,35 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                 },
                 onNavegarRecuperar = { navController.navigate("recuperar_clave") },
                 onNavegarRegistro = { navController.navigate("registro") }
+            )
+        }
+
+        composable("cambiar_clave_temporal") {
+            CambiarClaveTemporalScreen(
+                onClaveActualizada = {
+                    val usuario = SesionUsuario.usuarioActual
+                    val destino = when (usuario?.rolNombre) {
+                        "ADMIN" -> "admin"
+                        "LIQUIDADOR" -> "panel/${usuario.id}"
+                        "ANALISTA" -> "analista/${usuario.id}"
+                        "ASEGURADO" -> "consulta/${usuario.id}"
+                        else -> "login"
+                    }
+                    navController.navigate(destino) {
+                        popUpTo("cambiar_clave_temporal") { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable("admin") {
+            PanelAdminScreen(
+                onCerrarSesion = {
+                    bienvenidaMostrada = false
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
             )
         }
 

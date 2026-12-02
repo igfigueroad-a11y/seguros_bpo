@@ -27,6 +27,28 @@ class AuthRepository(
         return llamarApi { api.registrar(req) }.aUsuario()
     }
 
+    suspend fun crearUsuarioInterno(
+        token: String,
+        nombre: String,
+        apellido: String,
+        rut: String,
+        rol: String
+    ): UsuarioInternoResponse {
+        val req = CrearUsuarioInternoRequest(
+            nombre = nombre.trim(),
+            apellido = apellido.trim(),
+            rut = rut.trim(),
+            rol = rol.trim().uppercase()
+        )
+        return llamarApi { api.crearUsuarioInterno(RetrofitClient.bearer(token), req) }
+    }
+
+    suspend fun listarUsuariosPorRol(token: String, rol: String): List<Usuario> {
+        return llamarApi {
+            api.listarUsuariosPorRol(RetrofitClient.bearer(token), rol.uppercase())
+        }.map { it.aUsuario() }
+    }
+
     suspend fun validarRespuestas(
         correo: String,
         resp1: String,
@@ -56,7 +78,8 @@ internal suspend fun <T> llamarApi(peticion: suspend () -> T): T = try {
 } catch (e: HttpException) {
     val cuerpo = e.response()?.errorBody()?.string()
     val mensaje = try {
-        JSONObject(cuerpo ?: "").optString("error")
+        val json = JSONObject(cuerpo ?: "")
+        json.optString("mensaje").ifBlank { json.optString("error") }
     } catch (_: Exception) {
         ""
     }

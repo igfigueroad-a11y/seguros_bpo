@@ -4,10 +4,9 @@ import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.Documento
 import cl.duocuc.miregistro.model.SiniestroResumen
 import cl.duocuc.miregistro.model.Usuario
-
-// =====================================================================
-//  DTOs DE AUTH-SERVICE (Puerto 8081)
-// =====================================================================
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class LoginRequest(
     val correo: String,
@@ -29,12 +28,47 @@ data class UsuarioResponse(
     val nombre: String,
     val rut: String,
     val correo: String,
-    val rol: String
+    val rol: String,
+    val estado: String = "ACTIVO",
+    val claveTemporal: Boolean = false
 )
 
 data class LoginResponse(
     val token: String,
     val usuario: UsuarioResponse
+)
+
+data class CrearUsuarioInternoRequest(
+    val nombre: String,
+    val apellido: String,
+    val rut: String,
+    val rol: String
+)
+
+data class UsuarioInternoResponse(
+    val id: Long,
+    val nombre: String,
+    val rut: String,
+    val correo: String,
+    val rol: String,
+    val estado: String,
+    val claveTemporal: String,
+    val mensaje: String
+)
+
+data class AutorizarAseguradoRequest(
+    val aprobado: Boolean,
+    val observacion: String? = null
+)
+
+data class AutorizarAseguradoResponse(
+    val idUsuario: Long,
+    val nombre: String,
+    val rut: String,
+    val correo: String,
+    val rol: String,
+    val estado: String,
+    val mensaje: String
 )
 
 data class ValidarRespuestasRequest(
@@ -76,69 +110,73 @@ fun UsuarioResponse.aUsuario(): Usuario {
         rut = rut,
         correo = correo,
         rolId = idRol,
-        rolNombre = rol.uppercase()
+        rolNombre = rol.uppercase(),
+        estado = estado,
+        claveTemporal = claveTemporal
     )
 }
 
-// =====================================================================
-//  DTOs DE LIQUIDADOR-SERVICE (Puerto 8084)
-// =====================================================================
-
 data class SiniestroResumenResponse(
     val numero: String,
-    val nombreAsegurado: String,
     val tipo: String,
+    val descripcion: String? = null,
+    val fechaSiniestro: String? = null,
     val estado: String,
-    val fechaCreacion: String
+    val idAsegurado: Long? = null,
+    val idLiquidador: Long? = null,
+    val nombreAsegurado: String? = null,
+    val fechaCreacion: String? = null
 )
 
 data class DocumentoResponse(
     val id: Long,
     val nombre: String,
-    val mensaje: String?,
+    val descripcion: String? = null,
     val recibido: Boolean,
-    val fechaSolicitud: String
+    val mensaje: String? = null,
+    val fechaSolicitud: String? = null
 )
 
 data class SiniestroDetalleResponse(
     val numero: String,
-    val idAsegurado: Long,
-    val nombreAsegurado: String,
     val tipo: String,
-    val descripcion: String?,
+    val descripcion: String? = null,
+    val fechaSiniestro: String? = null,
     val estado: String,
-    val fechaCreacion: String,
-    val documentos: List<DocumentoResponse>
+    val idAsegurado: Long = 0L,
+    val idLiquidador: Long? = null,
+    val nombreAsegurado: String? = null,
+    val fechaCreacion: String? = null,
+    val documentos: List<DocumentoResponse> = emptyList()
 )
 
 data class CrearSiniestroRequest(
     val idAsegurado: Long,
     val tipo: String,
-    val descripcion: String?
+    val descripcion: String?,
+    val fechaSiniestro: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 )
 
-// Estados válidos en backend:
-// "EN_REVISION", "DOCUMENTACION_PENDIENTE", "EN_LIQUIDACION", "LIQUIDADO", "RECHAZADO"
 data class CambiarEstadoRequest(
     val estado: String
 )
 
 data class SolicitarDocumentoRequest(
     val nombre: String,
-    val mensaje: String? = null
+    val descripcion: String? = null
 )
 
 fun SiniestroResumenResponse.aSiniestroResumen() = SiniestroResumen(
     numero = numero,
-    cliente = nombreAsegurado,
+    cliente = nombreAsegurado ?: "Asegurado #${idAsegurado ?: 0}",
     tipo = tipo,
     estado = estado,
-    fecha = fechaCreacion
+    fecha = fechaSiniestro ?: fechaCreacion ?: ""
 )
 
 fun SiniestroDetalleResponse.aDetalleSiniestro() = DetalleSiniestro(
     numero = numero,
-    cliente = nombreAsegurado,
+    cliente = nombreAsegurado ?: "Asegurado #$idAsegurado",
     placa = "",
     prioridad = "Media",
     estado = estado,
