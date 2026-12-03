@@ -112,14 +112,22 @@ class PanelAnalistaViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long) {
+        val estadoActual = _ui.value.todosSiniestros
+            .find { it.numero == numeroSiniestro }
+            ?.estado
+
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                repository.asignarLiquidador(numeroSiniestro, idLiquidador)
+            val error = withContext(Dispatchers.IO) {
+                repository.confirmarYAsignarLiquidador(
+                    numeroSiniestro = numeroSiniestro,
+                    idLiquidador = idLiquidador,
+                    estadoActual = estadoActual
+                )
             }
-            if (ok) {
-                refrescar("Siniestro $numeroSiniestro asignado")
+            if (error == null) {
+                refrescar("Siniestro $numeroSiniestro confirmado y asignado")
             } else {
-                _ui.update { it.copy(eventoToast = "No se pudo asignar el liquidador") }
+                _ui.update { it.copy(eventoToast = error) }
             }
         }
     }

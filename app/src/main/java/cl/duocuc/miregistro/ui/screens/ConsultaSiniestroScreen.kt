@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
@@ -47,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +72,7 @@ import cl.duocuc.miregistro.model.ResumenAsegurado
 import cl.duocuc.miregistro.model.SiniestroAsegurado
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
 import cl.duocuc.miregistro.viewmodel.ConsultaSiniestroViewModel
+import kotlinx.coroutines.launch
 
 private val ColorEnProceso = Color(0xFFFFB74D)
 private val ColorEnProcesoTexto = Color(0xFFE65100)
@@ -84,11 +87,13 @@ fun ConsultaSiniestroScreen(
     onBienvenidaMostrada: () -> Unit = {},
     onSiniestroEncontrado: (String) -> Unit,
     onVerMisSiniestros: () -> Unit = {},
+    onCrearSiniestro: () -> Unit = {},
     onEditarPerfil: () -> Unit = {},
     onCerrarSesion: () -> Unit = {},
     viewModel: ConsultaSiniestroViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sesionPrefs = remember { SesionPreferencias(context) }
     val token = remember { sesionPrefs.leerToken().ifBlank { SesionUsuario.token } }
     val liquidadorRepository = remember { LiquidadorRepository() }
@@ -99,6 +104,8 @@ fun ConsultaSiniestroScreen(
     }
     var resumen by remember { mutableStateOf(ResumenAsegurado(0, 0, 0)) }
     var misSiniestros by remember { mutableStateOf<List<SiniestroAsegurado>>(emptyList()) }
+    var errorBusqueda by remember { mutableStateOf<String?>(null) }
+    var buscando by remember { mutableStateOf(false) }
 
     LaunchedEffect(idUsuario, token) {
         if (token.isBlank()) return@LaunchedEffect
@@ -106,10 +113,12 @@ fun ConsultaSiniestroScreen(
             runCatching { authRepository.obtenerPerfilActual(token) }
                 .onSuccess { usuario = it }
         }
-        runCatching { liquidadorRepository.listarSiniestros(token) }
-            .onSuccess { todos ->
-                val propios = todos.filter { it.idAsegurado == null || it.idAsegurado == idUsuario }
-                val cerrados = propios.count { it.estado.equals("Cerrado", ignoreCase = true) }
+        runCatching { liquidadorRepository.listarSiniestrosAsegurado(token) }
+            .onSuccess { propios ->
+                val cerrados = propios.count {
+                    it.estado.equals("Cerrado", ignoreCase = true) ||
+                    it.estado.equals("Rechazado", ignoreCase = true)
+                }
                 resumen = ResumenAsegurado(
                     total = propios.size,
                     enProceso = propios.size - cerrados,
@@ -121,10 +130,24 @@ fun ConsultaSiniestroScreen(
 
     val ui by viewModel.ui.collectAsState()
 
-    LaunchedEffect(ui.siniestroEncontrado) {
-        ui.siniestroEncontrado?.let {
-            onSiniestroEncontrado(it)
-            viewModel.navegacionConsumida()
+    fun ejecutarBusquedaAsegurado() {
+        val codigo = ui.numero.trim().uppercase()
+        if (codigo.isBlank()) {
+            errorBusqueda = "Ingresa un código de siniestro"
+            return
+        }
+        errorBusqueda = null
+        buscando = true
+        scope.launch {
+            runCatching { liquidadorRepository.detalleSiniestroAsegurado(token, codigo) }
+                .onSuccess { detalle ->
+                    buscando = false
+                    onSiniestroEncontrado(detalle.numero)
+                }
+                .onFailure { err ->
+                    buscando = false
+                    errorBusqueda = err.message ?: "Siniestro no encontrado"
+                }
         }
     }
 
@@ -148,6 +171,7 @@ fun ConsultaSiniestroScreen(
         titulo = "Consultar siniestro",
         rutaActual = "consulta",
         onIrInicioAsegurado = onVerMisSiniestros,
+        onCrearSiniestro = onCrearSiniestro,
         onEditarPerfil = onEditarPerfil,
         onCerrarSesion = cerrarSesionLimpio
     ) { innerPadding ->
@@ -256,9 +280,13 @@ fun ConsultaSiniestroScreen(
                                 .padding(bottom = 8.dp)
                         )
 
+                        val mensajeErrorVisible = errorBusqueda ?: ui.error
                         OutlinedTextField(
                             value = ui.numero,
-                            onValueChange = viewModel::onNumeroChange,
+                            onValueChange = {
+                                if (errorBusqueda != null) errorBusqueda = null
+                                viewModel.onNumeroChange(it)
+                            },
                             placeholder = {
                                 Text(
                                     text = "Ej: SIN-26-008942",
@@ -271,9 +299,9 @@ fun ConsultaSiniestroScreen(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp
                             ),
-                            isError = ui.error != null,
+                            isError = mensajeErrorVisible != null,
                             supportingText = {
-                                ui.error?.let {
+                                mensajeErrorVisible?.let {
                                     Text(text = it, color = MaterialTheme.colorScheme.error)
                                 }
                             },
@@ -289,14 +317,15 @@ fun ConsultaSiniestroScreen(
                                 capitalization = KeyboardCapitalization.Characters,
                                 imeAction = ImeAction.Search
                             ),
-                            keyboardActions = KeyboardActions(onSearch = { viewModel.buscar(token) }),
+                            keyboardActions = KeyboardActions(onSearch = { ejecutarBusquedaAsegurado() }),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Button(
-                            onClick = { viewModel.buscar(token) },
+                            onClick = { ejecutarBusquedaAsegurado() },
+                            enabled = !buscando,
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier
@@ -305,7 +334,11 @@ fun ConsultaSiniestroScreen(
                         ) {
                             Icon(Icons.Filled.Search, contentDescription = null)
                             Spacer(Modifier.width(10.dp))
-                            Text("Buscar siniestro", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(
+                                text = if (buscando) "Buscando..." else "Buscar siniestro",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
                         }
                     }
                 }
@@ -349,7 +382,8 @@ fun ConsultaSiniestroScreen(
                                 if (index > 0) {
                                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                                 }
-                                val esCerrado = item.estado.equals("Cerrado", ignoreCase = true)
+                                val esCerrado = item.estado.equals("Cerrado", ignoreCase = true) ||
+                                    item.estado.equals("Rechazado", ignoreCase = true)
                                 val fondoEstado = if (esCerrado) ColorCerrado.copy(alpha = 0.22f) else ColorEnProceso.copy(alpha = 0.22f)
                                 val textoEstado = if (esCerrado) ColorCerradoTexto else ColorEnProcesoTexto
 
@@ -402,6 +436,16 @@ fun ConsultaSiniestroScreen(
                             }
                         }
 
+                        Button(
+                            onClick = onCrearSiniestro,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.AddCircleOutline, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Reportar nuevo siniestro", fontWeight = FontWeight.SemiBold)
+                        }
+
                         OutlinedButton(
                             onClick = onVerMisSiniestros,
                             shape = RoundedCornerShape(12.dp),
@@ -429,7 +473,7 @@ fun ConsultaSiniestroScreen(
                 )
             },
             text = {
-                Text("Puedes buscar un siniestro por su código o gestionar tu cuenta desde el menú superior.")
+                Text("Puedes buscar un siniestro por su código o reportar uno nuevo desde aquí o desde el menú superior.")
             },
             confirmButton = {
                 TextButton(onClick = onBienvenidaMostrada) {

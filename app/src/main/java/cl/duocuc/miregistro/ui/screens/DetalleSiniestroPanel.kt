@@ -126,7 +126,7 @@ fun DetalleSiniestroPanel(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "Cambio a "$estadoSolicitado" pendiente de aprobación por un analista.",
+                        text = "Cambio a \"$estadoSolicitado\" pendiente de aprobación por un analista.",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (AjustesTema.oscuro) Color(0xFFFDE68A) else Color(0xFF92400E)

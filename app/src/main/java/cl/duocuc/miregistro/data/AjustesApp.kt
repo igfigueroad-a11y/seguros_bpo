@@ -1,9 +1,10 @@
-
 package cl.duocuc.miregistro.data
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,13 +50,16 @@ class AvatarStore(context: Context) {
 
     fun leerFoto(idUsuario: Long): Bitmap? {
         val f = archivo(idUsuario)
-        return if (f.exists()) BitmapFactory.decodeFile(f.absolutePath) else null
+        if (!f.exists()) return null
+        val opciones = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return BitmapFactory.decodeFile(f.absolutePath, opciones)
     }
 
     fun quitarFoto(idUsuario: Long) {
         archivo(idUsuario).delete()
     }
-
 
     fun guardarFoto(idUsuario: Long, bitmap: Bitmap) {
         val lado = minOf(bitmap.width, bitmap.height)
@@ -74,16 +78,50 @@ class AvatarStore(context: Context) {
             appContext.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, limites)
             }
+            if (limites.outWidth <= 0 || limites.outHeight <= 0) return false
+
             var muestreo = 1
-            while (limites.outWidth / muestreo > 1200) muestreo *= 2
-            val opciones = BitmapFactory.Options().apply { inSampleSize = muestreo }
-            val bitmap = appContext.contentResolver.openInputStream(uri)?.use {
+            while (maxOf(limites.outWidth, limites.outHeight) / muestreo > 1200) {
+                muestreo *= 2
+            }
+
+            val opciones = BitmapFactory.Options().apply {
+                inSampleSize = muestreo
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bitmapDecodificado = appContext.contentResolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, opciones)
             } ?: return false
-            guardarFoto(idUsuario, bitmap)
+
+            val bitmapOrientado = rotarSegunExif(uri, bitmapDecodificado)
+            guardarFoto(idUsuario, bitmapOrientado)
             true
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
+    }
+
+    private fun rotarSegunExif(uri: Uri, bitmap: Bitmap): Bitmap {
+        val grados = runCatching {
+            appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                val exif = ExifInterface(stream)
+                when (
+                    exif.getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                ) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            } ?: 0f
+        }.getOrDefault(0f)
+
+        if (grados == 0f) return bitmap
+
+        val matriz = Matrix().apply { postRotate(grados) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matriz, true)
     }
 }

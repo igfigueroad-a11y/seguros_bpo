@@ -10,6 +10,7 @@ import cl.duocuc.miregistro.data.remote.AnalistaApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
 import cl.duocuc.miregistro.data.remote.dto.AsignarLiquidadorRequestDto
 import cl.duocuc.miregistro.data.remote.dto.AutorizarAseguradoRequestDto
+import cl.duocuc.miregistro.data.remote.dto.ConfirmarSiniestroRequestDto
 import cl.duocuc.miregistro.data.remote.dto.LiquidadorResumenDto
 import cl.duocuc.miregistro.data.remote.dto.SiniestroAnalistaDto
 import cl.duocuc.miregistro.data.remote.dto.UsuarioRemotoDto
@@ -68,16 +69,60 @@ class AnalistaRepository(
     }
 
     suspend fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long): Boolean {
+        return confirmarYAsignarLiquidador(numeroSiniestro, idLiquidador) == null
+    }
+
+    suspend fun confirmarYAsignarLiquidador(
+        numeroSiniestro: String,
+        idLiquidador: Long,
+        estadoActual: String? = null
+    ): String? {
         val token = tokenProvider().orEmpty()
-        if (token.isBlank()) return false
-        val res = runCatching {
-            api.asignarLiquidador(
-                authorization = RetrofitClient.bearer(token),
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        val bearer = RetrofitClient.bearer(token)
+
+        return try {
+            val requiereConfirmacion = when {
+                estadoActual != null -> esEstadoPendiente(estadoActual)
+                else -> {
+                    val detalleRes = api.obtenerDetalleSiniestro(bearer, numeroSiniestro)
+                    detalleRes.isSuccessful && esEstadoPendiente(detalleRes.body()?.estado)
+                }
+            }
+
+            if (requiereConfirmacion) {
+                val resConfirmar = api.confirmarSiniestro(
+                    authorization = bearer,
+                    numero = numeroSiniestro,
+                    request = ConfirmarSiniestroRequestDto(
+                        aprobado = true,
+                        observacion = "Confirmado por analista"
+                    )
+                )
+                if (!resConfirmar.isSuccessful) {
+                    return extraerMensajeError(
+                        raw = resConfirmar.errorBody()?.string(),
+                        fallback = "No se pudo confirmar el siniestro (${resConfirmar.code()})"
+                    )
+                }
+            }
+
+            val resAsignar = api.asignarLiquidador(
+                authorization = bearer,
                 numero = numeroSiniestro,
                 request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
             )
-        }.getOrNull()
-        return res?.isSuccessful == true
+            if (resAsignar.isSuccessful) {
+                null
+            } else {
+                extraerMensajeError(
+                    raw = resAsignar.errorBody()?.string(),
+                    fallback = "No se pudo asignar el liquidador (${resAsignar.code()})"
+                )
+            }
+        } catch (e: Exception) {
+            e.message ?: "No se pudo conectar con analista-service"
+        }
     }
 
     suspend fun aprobarCambioEstado(idAnalista: Long, numeroSiniestro: String): String? {
@@ -128,19 +173,35 @@ class AnalistaRepository(
             if (res.isSuccessful) {
                 null
             } else {
-                val raw = res.errorBody()?.string()
-                val msg = runCatching {
-                    JSONObject(raw ?: "").optString("mensaje")
-                }.getOrDefault("")
-                msg.ifBlank { "Error al autorizar usuario (${res.code()})" }
+                extraerMensajeError(
+                    raw = res.errorBody()?.string(),
+                    fallback = "Error al autorizar usuario (${res.code()})"
+                )
             }
         } catch (e: Exception) {
             e.message ?: "No se pudo conectar con analista-service"
         }
     }
 
+    private fun esEstadoPendiente(estado: String?): Boolean {
+        val limpio = estado?.trim()?.uppercase().orEmpty()
+        return limpio == "PENDIENTE" || limpio == "PENDIENTE DE APROBACIÓN" || limpio == "PENDIENTE DE APROBACION"
+    }
+
+    private fun extraerMensajeError(raw: String?, fallback: String): String {
+        if (raw.isNullOrBlank()) return fallback
+        val jsonMsg = runCatching {
+            val obj = JSONObject(raw)
+            listOf("mensaje", "message", "error", "detail")
+                .firstNotNullOfOrNull { key -> obj.optString(key).takeIf { it.isNotBlank() } }
+        }.getOrNull()
+        return jsonMsg ?: raw.trim().take(180).ifBlank { fallback }
+    }
+
     private fun SiniestroAnalistaDto.aSiniestroAdmin(): SiniestroAdmin {
-        val estadoVisible = when (estado?.uppercase()) {
+        val estadoVisible = when (estado?.trim()?.uppercase()) {
+            "PENDIENTE" -> "Pendiente de aprobación"
+            "CONFIRMADO" -> "Confirmado"
             "RECIBIDO" -> "Recibido"
             "EN_REVISION" -> "En evaluación"
             "DOCUMENTACION_PENDIENTE" -> "Documentación pendiente"

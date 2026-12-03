@@ -31,6 +31,7 @@ class RegistroViewModel(
         rut: String,
         correo: String,
         contrasena: String,
+        confirmarContrasena: String = contrasena,
         preg1: String,
         resp1: String,
         preg2: String,
@@ -38,8 +39,18 @@ class RegistroViewModel(
         preg3: String,
         resp3: String
     ) {
-        if (nombre.isBlank() || rut.isBlank() || correo.isBlank() || contrasena.isBlank()) {
+        if (
+            nombre.isBlank() ||
+            rut.isBlank() ||
+            correo.isBlank() ||
+            contrasena.isBlank() ||
+            confirmarContrasena.isBlank()
+        ) {
             _mensajeError.value = "Completa todos los datos personales"
+            return
+        }
+        if (contrasena != confirmarContrasena) {
+            _mensajeError.value = "Las contraseñas no coinciden"
             return
         }
         if (preg1.isBlank() || preg2.isBlank() || preg3.isBlank()) {

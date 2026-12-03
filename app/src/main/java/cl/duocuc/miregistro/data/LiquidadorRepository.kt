@@ -2,6 +2,7 @@ package cl.duocuc.miregistro.data.repository
 
 import cl.duocuc.miregistro.data.llamarApi
 import cl.duocuc.miregistro.data.remote.CambiarEstadoRequest
+import cl.duocuc.miregistro.data.remote.CrearSiniestroAseguradoRequest
 import cl.duocuc.miregistro.data.remote.CrearSiniestroRequest
 import cl.duocuc.miregistro.data.remote.LiquidadorApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
@@ -27,14 +28,44 @@ class LiquidadorRepository(
         token: String,
         idAsegurado: Long,
         tipo: String,
-        descripcion: String?
+        descripcion: String?,
+        fechaSiniestro: String? = null
     ): DetalleSiniestro =
         llamarApi {
             api.crear(
                 RetrofitClient.bearer(token),
-                CrearSiniestroRequest(idAsegurado, tipo, descripcion)
+                if (fechaSiniestro.isNullOrBlank()) {
+                    CrearSiniestroRequest(idAsegurado, tipo, descripcion)
+                } else {
+                    CrearSiniestroRequest(idAsegurado, tipo, descripcion, fechaSiniestro)
+                }
             )
         }.aDetalleSiniestro()
+
+    suspend fun crearSiniestroAsegurado(
+        token: String,
+        tipo: String,
+        descripcion: String,
+        fechaSiniestro: String? = null
+    ): DetalleSiniestro =
+        llamarApi {
+            api.crearAsegurado(
+                RetrofitClient.bearer(token),
+                if (fechaSiniestro.isNullOrBlank()) {
+                    CrearSiniestroAseguradoRequest(tipo, descripcion)
+                } else {
+                    CrearSiniestroAseguradoRequest(tipo, descripcion, fechaSiniestro)
+                }
+            )
+        }.aDetalleSiniestro()
+
+    suspend fun listarSiniestrosAsegurado(token: String): List<SiniestroResumen> =
+        llamarApi { api.listarAsegurado(RetrofitClient.bearer(token)) }
+            .map { it.aSiniestroResumen() }
+
+    suspend fun detalleSiniestroAsegurado(token: String, numero: String): DetalleSiniestro =
+        llamarApi { api.detalleAsegurado(RetrofitClient.bearer(token), numero.trim().uppercase()) }
+            .aDetalleSiniestro()
 
     suspend fun cambiarEstado(token: String, numero: String, estado: String): DetalleSiniestro =
         llamarApi {

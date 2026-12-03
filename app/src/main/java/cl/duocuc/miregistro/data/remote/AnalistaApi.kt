@@ -3,6 +3,7 @@ package cl.duocuc.miregistro.data.remote
 import cl.duocuc.miregistro.data.remote.dto.AsignarLiquidadorRequestDto
 import cl.duocuc.miregistro.data.remote.dto.AutorizarAseguradoRequestDto
 import cl.duocuc.miregistro.data.remote.dto.AutorizarAseguradoResponseDto
+import cl.duocuc.miregistro.data.remote.dto.ConfirmarSiniestroRequestDto
 import cl.duocuc.miregistro.data.remote.dto.LiquidadorResumenDto
 import cl.duocuc.miregistro.data.remote.dto.PanelAnalistaResponseDto
 import cl.duocuc.miregistro.data.remote.dto.SiniestroAnalistaDto
@@ -40,6 +41,13 @@ interface AnalistaApi {
     suspend fun listarLiquidadores(
         @Header("Authorization") authorization: String
     ): Response<List<LiquidadorResumenDto>>
+
+    @PUT("analista/siniestros/{numero}/confirmar")
+    suspend fun confirmarSiniestro(
+        @Header("Authorization") authorization: String,
+        @Path("numero") numero: String,
+        @Body request: ConfirmarSiniestroRequestDto = ConfirmarSiniestroRequestDto()
+    ): Response<SiniestroAnalistaDto>
 
     @PUT("analista/siniestros/{numero}/asignar")
     suspend fun asignarLiquidador(

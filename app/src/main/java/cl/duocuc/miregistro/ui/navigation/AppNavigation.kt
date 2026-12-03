@@ -31,6 +31,7 @@ import cl.duocuc.miregistro.model.Siniestro
 import cl.duocuc.miregistro.ui.screens.AdjuntarEvidenciaScreen
 import cl.duocuc.miregistro.ui.screens.CambiarClaveTemporalScreen
 import cl.duocuc.miregistro.ui.screens.ConsultaSiniestroScreen
+import cl.duocuc.miregistro.ui.screens.CrearSiniestroScreen
 import cl.duocuc.miregistro.ui.screens.DetalleSiniestroScreen
 import cl.duocuc.miregistro.ui.screens.EditarPerfilScreen
 import cl.duocuc.miregistro.ui.screens.EditarPerfilStaffScreen
@@ -219,6 +220,11 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                         launchSingleTop = true
                     }
                 },
+                onCrearSiniestro = {
+                    navController.navigate("crear_siniestro/$idUsuario") {
+                        launchSingleTop = true
+                    }
+                },
                 onEditarPerfil = {
                     navController.navigate("editar_perfil/$idUsuario") {
                         launchSingleTop = true
@@ -228,6 +234,22 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                     bienvenidaMostrada = false
                     navController.navigate("login") {
                         popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = "crear_siniestro/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
+        ) { entry ->
+            val idUsuario = entry.arguments?.getLong("id") ?: 0L
+            CrearSiniestroScreen(
+                idUsuario = idUsuario,
+                onVolver = { navController.popBackStack() },
+                onSiniestroCreado = { numero ->
+                    navController.navigate("estado/$numero/$idUsuario") {
+                        popUpTo("crear_siniestro/$idUsuario") { inclusive = true }
                     }
                 }
             )
@@ -267,6 +289,11 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             val id = entry.arguments?.getLong("id") ?: 0L
             InicioAseguradoScreen(
                 idUsuario = id,
+                onCrearSiniestro = {
+                    navController.navigate("crear_siniestro/$id") {
+                        launchSingleTop = true
+                    }
+                },
                 onConsultarSiniestro = {
                     navController.navigate("consulta/$id") {
                         launchSingleTop = true
@@ -312,7 +339,7 @@ fun AppNavigation(modifier: Modifier = Modifier) {
 
             LaunchedEffect(numeroIngresado, idUsuario, token) {
                 cargando = true
-                runCatching { repository.detalleSiniestro(token, numeroIngresado) }
+                runCatching { repository.detalleSiniestroAsegurado(token, numeroIngresado) }
                     .onSuccess { det ->
                         siniestroReal = if (det.idAsegurado == 0L || det.idAsegurado == idUsuario) {
                             det.aSiniestro()
@@ -334,7 +361,10 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                 }
                 siniestroReal != null -> {
                     val siniestro = siniestroReal!!
-                    if (siniestro.etapaNombre.equals("Cerrado", ignoreCase = true)) {
+                    if (
+                        siniestro.etapaNombre.equals("Cerrado", ignoreCase = true) ||
+                        siniestro.etapaNombre.equals("Rechazado", ignoreCase = true)
+                    ) {
                         SiniestroCerradoScreen(
                             siniestro = siniestro,
                             onVolver = { navController.popBackStack() }

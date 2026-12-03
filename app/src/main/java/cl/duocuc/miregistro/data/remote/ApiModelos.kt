@@ -159,6 +159,12 @@ data class CrearSiniestroRequest(
     val fechaSiniestro: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 )
 
+data class CrearSiniestroAseguradoRequest(
+    val tipo: String,
+    val descripcion: String,
+    val fechaSiniestro: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+)
+
 data class CambiarEstadoRequest(
     val estado: String
 )
@@ -169,20 +175,25 @@ data class SolicitarDocumentoRequest(
 )
 
 fun formatearEstadoSiniestro(estadoRaw: String?): String = when (estadoRaw?.trim()?.uppercase()) {
+    "PENDIENTE" -> "Pendiente de aprobación"
+    "CONFIRMADO" -> "Confirmado"
     "RECIBIDO" -> "Recibido"
     "EN_REVISION", "EN EVALUACION", "EN EVALUACIÓN" -> "En evaluación"
     "DOCUMENTACION_PENDIENTE", "DOCUMENTACIÓN PENDIENTE" -> "En evaluación"
     "EN_LIQUIDACION", "EN LIQUIDACION", "EN LIQUIDACIÓN" -> "En liquidación"
     "LIQUIDADO", "CERRADO" -> "Cerrado"
-    "RECHAZADO" -> "Cerrado"
-    else -> estadoRaw?.takeIf { it.isNotBlank() } ?: "Recibido"
+    "RECHAZADO" -> "Rechazado"
+    else -> estadoRaw?.takeIf { it.isNotBlank() } ?: "Pendiente de aprobación"
 }
 
 fun aEstadoBackend(estadoUi: String): String = when (estadoUi.trim().lowercase()) {
+    "pendiente", "pendiente de aprobación", "pendiente de aprobacion" -> "PENDIENTE"
+    "confirmado" -> "CONFIRMADO"
     "recibido" -> "RECIBIDO"
     "en evaluación", "en evaluacion", "en_revision" -> "EN_REVISION"
     "en liquidación", "en liquidacion", "en_liquidacion" -> "EN_LIQUIDACION"
     "cerrado", "liquidado" -> "LIQUIDADO"
+    "rechazado" -> "RECHAZADO"
     else -> estadoUi.trim().uppercase().replace(" ", "_")
 }
 
@@ -227,10 +238,13 @@ fun SiniestroDetalleResponse.aDetalleSiniestro() = DetalleSiniestro(
 
 fun DetalleSiniestro.aSiniestro(): Siniestro {
     val idEtapaCalculado = when {
+        estado.equals("Pendiente de aprobación", ignoreCase = true) ||
         estado.equals("Recibido", ignoreCase = true) -> 1L
+        estado.equals("Confirmado", ignoreCase = true) ||
         estado.equals("En evaluación", ignoreCase = true) -> 2L
         estado.equals("En liquidación", ignoreCase = true) -> 3L
-        estado.equals("Cerrado", ignoreCase = true) -> 4L
+        estado.equals("Cerrado", ignoreCase = true) ||
+        estado.equals("Rechazado", ignoreCase = true) -> 4L
         else -> 1L
     }
     return Siniestro(

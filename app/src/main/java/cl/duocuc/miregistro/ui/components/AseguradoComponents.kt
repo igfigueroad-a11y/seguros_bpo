@@ -1,7 +1,7 @@
 package cl.duocuc.miregistro.ui.components
 
-
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.widget.Toast
@@ -215,13 +215,26 @@ fun DialogoEditarAvatar(
 ) {
     val contexto = LocalContext.current
 
+    fun procesarUriGaleria(uri: android.net.Uri?) {
+        if (uri == null) return
+        if (avatarStore.guardarFotoDesdeUri(idUsuario, uri)) {
+            onCambioGuardado()
+            onDismiss()
+        } else {
+            Toast.makeText(contexto, "No se pudo cargar la imagen", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val galeriaFallback = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        procesarUriGaleria(uri)
+    }
+
     val galeria = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            if (avatarStore.guardarFotoDesdeUri(idUsuario, uri)) onCambioGuardado()
-            else Toast.makeText(contexto, "No se pudo cargar la imagen", Toast.LENGTH_SHORT).show()
-        }
+        procesarUriGaleria(uri)
     }
 
     val camara = rememberLauncherForActivityResult(
@@ -230,14 +243,18 @@ fun DialogoEditarAvatar(
         if (bitmap != null) {
             avatarStore.guardarFoto(idUsuario, bitmap)
             onCambioGuardado()
+            onDismiss()
         }
     }
 
     val permisoCamara = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
-        if (concedido) camara.launch(null)
-        else Toast.makeText(contexto, "Permiso de cámara denegado", Toast.LENGTH_SHORT).show()
+        if (concedido) {
+            camara.launch(null)
+        } else {
+            Toast.makeText(contexto, "Permiso de cámara denegado", Toast.LENGTH_SHORT).show()
+        }
     }
 
     AlertDialog(
@@ -268,20 +285,27 @@ fun DialogoEditarAvatar(
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 TextButton(onClick = {
-                    onDismiss()
-                    galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    try {
+                        galeria.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    } catch (_: ActivityNotFoundException) {
+                        galeriaFallback.launch("image/*")
+                    }
                 }) {
                     Icon(Icons.Default.PhotoLibrary, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Elegir de la galería")
                 }
                 TextButton(onClick = {
-                    onDismiss()
                     val tienePermiso = ContextCompat.checkSelfPermission(
                         contexto, Manifest.permission.CAMERA
                     ) == PackageManager.PERMISSION_GRANTED
-                    if (tienePermiso) camara.launch(null)
-                    else permisoCamara.launch(Manifest.permission.CAMERA)
+                    if (tienePermiso) {
+                        camara.launch(null)
+                    } else {
+                        permisoCamara.launch(Manifest.permission.CAMERA)
+                    }
                 }) {
                     Icon(Icons.Default.CameraAlt, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
@@ -291,6 +315,7 @@ fun DialogoEditarAvatar(
                     TextButton(onClick = {
                         avatarStore.quitarFoto(idUsuario)
                         onCambioGuardado()
+                        onDismiss()
                     }) {
                         Icon(Icons.Default.Delete, contentDescription = null)
                         Spacer(modifier = Modifier.width(8.dp))

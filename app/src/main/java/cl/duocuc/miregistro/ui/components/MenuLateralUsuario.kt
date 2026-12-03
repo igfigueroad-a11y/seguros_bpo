@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
@@ -100,6 +101,7 @@ fun ContenedorConMenuLateral(
     onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier,
     onIrInicioAsegurado: () -> Unit = {},
+    onCrearSiniestro: () -> Unit = {},
     onConsultarSiniestro: () -> Unit = {},
     onIrPanelPrincipal: () -> Unit = {},
     onIrSiniestrosAnalista: () -> Unit = {},
@@ -177,6 +179,7 @@ fun ContenedorConMenuLateral(
     val opcionesNavegacion = when (rol) {
         "ASEGURADO" -> listOf(
             OpcionMenuLateral("inicio", "Historial de siniestros", Icons.Default.History, onClick = onIrInicioAsegurado),
+            OpcionMenuLateral("crear_siniestro", "Reportar siniestro", Icons.Default.AddCircleOutline, onClick = onCrearSiniestro),
             OpcionMenuLateral("consulta", "Consultar siniestro", Icons.Default.Search, onClick = onConsultarSiniestro),
             OpcionMenuLateral("editar_perfil", "Editar perfil", Icons.Default.Edit, onClick = onEditarPerfil)
         )

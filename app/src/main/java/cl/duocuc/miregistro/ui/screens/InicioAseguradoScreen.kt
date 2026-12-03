@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +66,7 @@ fun InicioAseguradoScreen(
     onVerDetalle: (String) -> Unit,
     onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier,
+    onCrearSiniestro: () -> Unit = {},
     onEditarPerfil: () -> Unit = {}
 ) {
     val contexto = LocalContext.current
@@ -94,14 +96,16 @@ fun InicioAseguradoScreen(
             runCatching { authRepository.obtenerPerfilActual(token) }
                 .onSuccess { usuario = it }
         }
-        runCatching { liquidadorRepository.listarSiniestros(token) }
+        runCatching { liquidadorRepository.listarSiniestrosAsegurado(token) }
             .onSuccess { lista ->
-                val propios = lista.filter { it.idAsegurado == null || it.idAsegurado == idUsuario }
-                todosSiniestros = propios.map { it.aSiniestroAsegurado() }
+                todosSiniestros = lista.map { it.aSiniestroAsegurado() }
 
                 val alertasEncontradas = mutableListOf<AlertaDocumento>()
-                propios.filter { !it.estado.equals("Cerrado", ignoreCase = true) }.forEach { s ->
-                    runCatching { liquidadorRepository.detalleSiniestro(token, s.numero) }
+                lista.filter {
+                    !it.estado.equals("Cerrado", ignoreCase = true) &&
+                    !it.estado.equals("Rechazado", ignoreCase = true)
+                }.forEach { s ->
+                    runCatching { liquidadorRepository.detalleSiniestroAsegurado(token, s.numero) }
                         .onSuccess { det ->
                             det.documentos.filter { !it.recibido }.forEach { doc ->
                                 alertasEncontradas.add(AlertaDocumento(det.numero, doc.nombre))
@@ -114,7 +118,10 @@ fun InicioAseguradoScreen(
     }
 
     val resumen = remember(todosSiniestros) {
-        val cerrados = todosSiniestros.count { it.estado.equals("Cerrado", ignoreCase = true) }
+        val cerrados = todosSiniestros.count {
+            it.estado.equals("Cerrado", ignoreCase = true) ||
+            it.estado.equals("Rechazado", ignoreCase = true)
+        }
         ResumenAsegurado(
             total = todosSiniestros.size,
             enProceso = todosSiniestros.size - cerrados,
@@ -125,8 +132,14 @@ fun InicioAseguradoScreen(
     val lista = remember(todosSiniestros, filtro) {
         when (filtro) {
             FiltroSiniestro.TODOS -> todosSiniestros
-            FiltroSiniestro.EN_PROCESO -> todosSiniestros.filter { !it.estado.equals("Cerrado", ignoreCase = true) }
-            FiltroSiniestro.COMPLETADOS -> todosSiniestros.filter { it.estado.equals("Cerrado", ignoreCase = true) }
+            FiltroSiniestro.EN_PROCESO -> todosSiniestros.filter {
+                !it.estado.equals("Cerrado", ignoreCase = true) &&
+                !it.estado.equals("Rechazado", ignoreCase = true)
+            }
+            FiltroSiniestro.COMPLETADOS -> todosSiniestros.filter {
+                it.estado.equals("Cerrado", ignoreCase = true) ||
+                it.estado.equals("Rechazado", ignoreCase = true)
+            }
         }
     }
 
@@ -142,6 +155,7 @@ fun InicioAseguradoScreen(
         idUsuario = idUsuario,
         titulo = "Mi panel",
         rutaActual = "inicio",
+        onCrearSiniestro = onCrearSiniestro,
         onConsultarSiniestro = onConsultarSiniestro,
         onEditarPerfil = onEditarPerfil,
         onCerrarSesion = cerrarSesionLimpio,
@@ -156,12 +170,23 @@ fun InicioAseguradoScreen(
             }
         },
         bottomBar = {
-            Box(modifier = Modifier.fillMaxWidth().padding(Dimens.espacioPantalla)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.espacioPantalla, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 BotonPrincipal(
-                    texto = "Consultar estado de un siniestro",
-                    onClick = onConsultarSiniestro,
+                    texto = "Reportar nuevo siniestro",
+                    onClick = onCrearSiniestro,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = onConsultarSiniestro,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Consultar estado de un siniestro")
+                }
             }
         }
     ) { innerPadding ->
@@ -256,7 +281,8 @@ fun InicioAseguradoScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = Dimens.elevacionTarjeta)
                     ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val cerrado = s.estado.equals("Cerrado", ignoreCase = true)
+                            val cerrado = s.estado.equals("Cerrado", ignoreCase = true) ||
+                                s.estado.equals("Rechazado", ignoreCase = true)
                             Icon(
                                 imageVector = if (cerrado) Icons.Default.CheckCircle else Icons.Default.Schedule,
                                 contentDescription = null,
