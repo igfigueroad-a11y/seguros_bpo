@@ -1,15 +1,17 @@
 package cl.duocuc.miregistro.data.repository
 
+import cl.duocuc.miregistro.data.llamarApi
 import cl.duocuc.miregistro.data.remote.CambiarEstadoRequest
 import cl.duocuc.miregistro.data.remote.CrearSiniestroRequest
 import cl.duocuc.miregistro.data.remote.LiquidadorApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
 import cl.duocuc.miregistro.data.remote.SolicitarDocumentoRequest
 import cl.duocuc.miregistro.data.remote.aDetalleSiniestro
+import cl.duocuc.miregistro.data.remote.aEstadoBackend
 import cl.duocuc.miregistro.data.remote.aSiniestroResumen
 import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.SiniestroResumen
-import cl.duocuc.miregistro.data.llamarApi
+
 class LiquidadorRepository(
     private val api: LiquidadorApi = RetrofitClient.liquidadorApi
 ) {
@@ -17,10 +19,8 @@ class LiquidadorRepository(
         llamarApi { api.listar(RetrofitClient.bearer(token), estado) }
             .map { it.aSiniestroResumen() }
 
-
-
     suspend fun detalleSiniestro(token: String, numero: String): DetalleSiniestro =
-        llamarApi { api.detalle(RetrofitClient.bearer(token), numero) }
+        llamarApi { api.detalle(RetrofitClient.bearer(token), numero.trim().uppercase()) }
             .aDetalleSiniestro()
 
     suspend fun crearSiniestro(
@@ -41,7 +41,7 @@ class LiquidadorRepository(
             api.cambiarEstado(
                 RetrofitClient.bearer(token),
                 numero,
-                CambiarEstadoRequest(estado)
+                CambiarEstadoRequest(aEstadoBackend(estado))
             )
         }.aDetalleSiniestro()
 
@@ -59,4 +59,17 @@ class LiquidadorRepository(
             )
         }
     }
+
+    suspend fun marcarDocumentoRecibido(
+        token: String,
+        numero: String,
+        idDocumento: Long
+    ): DetalleSiniestro =
+        llamarApi {
+            api.marcarRecibido(
+                RetrofitClient.bearer(token),
+                numero,
+                idDocumento
+            )
+        }.aDetalleSiniestro()
 }

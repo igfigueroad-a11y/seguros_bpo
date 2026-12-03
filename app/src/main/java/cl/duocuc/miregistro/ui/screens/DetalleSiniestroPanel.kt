@@ -57,8 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duocuc.miregistro.data.AjustesTema
-import cl.duocuc.miregistro.data.UsuarioDbHelper
 import cl.duocuc.miregistro.model.DetalleSiniestro
+import cl.duocuc.miregistro.model.estadosPermitidosDesde
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,7 +78,7 @@ fun DetalleSiniestroPanel(
     var mensajeExitoComentario by remember(d.numero) { mutableStateOf(false) }
 
     val estadosPermitidos = remember(d.estado) {
-        UsuarioDbHelper.estadosPermitidosDesde(d.estado)
+        estadosPermitidosDesde(d.estado)
     }
     val estaCerrado = d.estado.equals("Cerrado", ignoreCase = true)
     val tieneSolicitudPendiente = !estadoSolicitado.isNullOrBlank()
@@ -106,7 +106,11 @@ fun DetalleSiniestroPanel(
                 color = colorPrincipal
             )
             Text(
-                text = "${d.cliente}  ·  Placa ${d.placa}  ·  Prioridad ${d.prioridad}",
+                text = buildString {
+                    append(d.cliente)
+                    if (d.placa.isNotBlank()) append("  ·  Placa ${d.placa}")
+                    if (d.tipo.isNotBlank()) append("  ·  ${d.tipo}")
+                },
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -122,7 +126,7 @@ fun DetalleSiniestroPanel(
                         .padding(10.dp)
                 ) {
                     Text(
-                        text = "Cambio a \"$estadoSolicitado\" pendiente de aprobación por un analista.",
+                        text = "Cambio a "$estadoSolicitado" pendiente de aprobación por un analista.",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (AjustesTema.oscuro) Color(0xFFFDE68A) else Color(0xFF92400E)
@@ -183,7 +187,7 @@ fun DetalleSiniestroPanel(
                 text = when {
                     estaCerrado -> "Este siniestro está cerrado y no admite cambios de estado."
                     tieneSolicitudPendiente -> "Debes esperar la respuesta del analista antes de solicitar otro cambio."
-                    else -> "Todo cambio de estado requiere aprobación previa de un analista."
+                    else -> "Selecciona la siguiente etapa para actualizar el estado en el sistema."
                 },
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -195,31 +199,39 @@ fun DetalleSiniestroPanel(
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colorPrincipal)
             ) {
-                Text("Solicitar cambio de estado", fontWeight = FontWeight.Bold)
+                Text("Actualizar estado", fontWeight = FontWeight.Bold)
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
             Text(
-                text = "Documentos recibidos",
+                text = "Documentos del caso",
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            d.documentos.forEach { doc ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (doc.recibido) Icons.Filled.CheckCircle else Icons.Filled.Warning,
-                        contentDescription = null,
-                        tint = if (doc.recibido) colorVerde else colorNaranja,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (doc.recibido) doc.nombre else "Falta documento: ${doc.nombre}",
-                        color = if (doc.recibido) colorVerde else colorNaranja,
-                        fontSize = 13.sp
-                    )
+            if (d.documentos.isEmpty()) {
+                Text(
+                    text = "Sin documentos solicitados aún.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                d.documentos.forEach { doc ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (doc.recibido) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = if (doc.recibido) colorVerde else colorNaranja,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (doc.recibido) doc.nombre else "Falta documento: ${doc.nombre}",
+                            color = if (doc.recibido) colorVerde else colorNaranja,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
 

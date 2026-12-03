@@ -6,7 +6,6 @@ import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.data.SiniestroAdmin
 import cl.duocuc.miregistro.data.SolicitudCambioEstado
 import cl.duocuc.miregistro.data.SolicitudRegistro
-import cl.duocuc.miregistro.data.UsuarioDbHelper
 import cl.duocuc.miregistro.data.remote.AnalistaApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
 import cl.duocuc.miregistro.data.remote.dto.AsignarLiquidadorRequestDto
@@ -20,116 +19,95 @@ import org.json.JSONObject
 class AnalistaRepository(
     context: Context,
     private val api: AnalistaApi = RetrofitClient.analistaApi,
-    private val usarBackend: Boolean = true,
     private val tokenProvider: () -> String? = {
         SesionPreferencias(context).leerToken().ifBlank { SesionUsuario.token }
     }
 ) {
-    private val db = UsuarioDbHelper(context)
 
     suspend fun obtenerSiniestros(estadoFiltro: String = "TODOS"): List<SiniestroAdmin> {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = runCatching {
-                    api.listarSiniestros(RetrofitClient.bearer(token), estadoFiltro)
-                }.getOrNull()
-                if (res != null && res.isSuccessful) {
-                    return res.body().orEmpty().map { it.aSiniestroAdmin() }
-                }
-            }
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return emptyList()
+        val res = runCatching {
+            api.listarSiniestros(RetrofitClient.bearer(token), estadoFiltro)
+        }.getOrNull() ?: return emptyList()
+        return if (res.isSuccessful) {
+            res.body().orEmpty().map { it.aSiniestroAdmin() }
+        } else {
+            emptyList()
         }
-        return db.todosLosSiniestrosAdmin()
     }
 
     suspend fun obtenerLiquidadores(): List<Usuario> {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = runCatching {
-                    api.listarLiquidadores(RetrofitClient.bearer(token))
-                }.getOrNull()
-                if (res != null && res.isSuccessful) {
-                    return res.body().orEmpty().map { it.aUsuarioLiquidador() }
-                }
-            }
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return emptyList()
+        val res = runCatching {
+            api.listarLiquidadores(RetrofitClient.bearer(token))
+        }.getOrNull() ?: return emptyList()
+        return if (res.isSuccessful) {
+            res.body().orEmpty().map { it.aUsuarioLiquidador() }
+        } else {
+            emptyList()
         }
-        return db.listarLiquidadores()
     }
 
     suspend fun obtenerSolicitudesCambioEstado(): List<SolicitudCambioEstado> {
-        return db.listarSolicitudesCambioEstado()
+        return emptyList()
     }
 
     suspend fun obtenerSolicitudesCuenta(): List<SolicitudRegistro> {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = runCatching {
-                    api.listarUsuariosPendientes(RetrofitClient.bearer(token))
-                }.getOrNull()
-                if (res != null && res.isSuccessful) {
-                    return res.body().orEmpty().map { it.aSolicitudRegistro() }
-                }
-            }
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return emptyList()
+        val res = runCatching {
+            api.listarUsuariosPendientes(RetrofitClient.bearer(token))
+        }.getOrNull() ?: return emptyList()
+        return if (res.isSuccessful) {
+            res.body().orEmpty().map { it.aSolicitudRegistro() }
+        } else {
+            emptyList()
         }
-        return db.listarSolicitudesPendientes()
     }
 
     suspend fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long): Boolean {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = runCatching {
-                    api.asignarLiquidador(
-                        authorization = RetrofitClient.bearer(token),
-                        numero = numeroSiniestro,
-                        request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
-                    )
-                }.getOrNull()
-                return res?.isSuccessful == true
-            }
-            return false
-        }
-        return db.asignarLiquidador(numeroSiniestro, idLiquidador)
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return false
+        val res = runCatching {
+            api.asignarLiquidador(
+                authorization = RetrofitClient.bearer(token),
+                numero = numeroSiniestro,
+                request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
+            )
+        }.getOrNull()
+        return res?.isSuccessful == true
     }
 
     suspend fun aprobarCambioEstado(idAnalista: Long, numeroSiniestro: String): String? {
-        return db.aprobarCambioEstado(idAnalista, numeroSiniestro)
+        return "Endpoint de aprobación de estado no disponible en analista-service"
     }
 
     suspend fun rechazarCambioEstado(idAnalista: Long, numeroSiniestro: String): String? {
-        return db.rechazarCambioEstado(idAnalista, numeroSiniestro)
+        return "Endpoint de rechazo de estado no disponible en analista-service"
     }
 
     suspend fun aprobarSolicitudCuenta(idAnalista: Long, idUsuarioSolicitud: Long): String? {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                return ejecutarAutorizacion(
-                    token = token,
-                    idUsuario = idUsuarioSolicitud,
-                    aprobado = true,
-                    observacion = "Aprobado por analista"
-                )
-            }
-        }
-        return db.aprobarSolicitudRegistro(idAnalista, idUsuarioSolicitud)
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        return ejecutarAutorizacion(
+            token = token,
+            idUsuario = idUsuarioSolicitud,
+            aprobado = true,
+            observacion = "Aprobado por analista"
+        )
     }
 
     suspend fun desaprobarSolicitudCuenta(idAnalista: Long, idUsuarioSolicitud: Long): String? {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                return ejecutarAutorizacion(
-                    token = token,
-                    idUsuario = idUsuarioSolicitud,
-                    aprobado = false,
-                    observacion = "Rechazado por analista"
-                )
-            }
-        }
-        return db.desaprobarSolicitudRegistro(idAnalista, idUsuarioSolicitud)
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        return ejecutarAutorizacion(
+            token = token,
+            idUsuario = idUsuarioSolicitud,
+            aprobado = false,
+            observacion = "Rechazado por analista"
+        )
     }
 
     private suspend fun ejecutarAutorizacion(
@@ -163,6 +141,7 @@ class AnalistaRepository(
 
     private fun SiniestroAnalistaDto.aSiniestroAdmin(): SiniestroAdmin {
         val estadoVisible = when (estado?.uppercase()) {
+            "RECIBIDO" -> "Recibido"
             "EN_REVISION" -> "En evaluación"
             "DOCUMENTACION_PENDIENTE" -> "Documentación pendiente"
             "EN_LIQUIDACION" -> "En liquidación"

@@ -45,7 +45,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,8 +61,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import cl.duocuc.miregistro.data.UsuarioDbHelper
-import cl.duocuc.miregistro.model.FiltroSiniestro
+import cl.duocuc.miregistro.data.AuthRepository
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
+import cl.duocuc.miregistro.data.remote.aSiniestroAsegurado
+import cl.duocuc.miregistro.data.repository.LiquidadorRepository
+import cl.duocuc.miregistro.model.ResumenAsegurado
+import cl.duocuc.miregistro.model.SiniestroAsegurado
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
 import cl.duocuc.miregistro.viewmodel.ConsultaSiniestroViewModel
 
@@ -82,11 +89,34 @@ fun ConsultaSiniestroScreen(
     viewModel: ConsultaSiniestroViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val dbHelper = remember { UsuarioDbHelper(context) }
-    val usuario = remember(idUsuario) { dbHelper.buscarPorId(idUsuario) }
-    val resumen = remember(idUsuario) { dbHelper.resumenAsegurado(idUsuario) }
-    val misSiniestros = remember(idUsuario) {
-        dbHelper.siniestrosDeAsegurado(idUsuario, FiltroSiniestro.TODOS).take(3)
+    val sesionPrefs = remember { SesionPreferencias(context) }
+    val token = remember { sesionPrefs.leerToken().ifBlank { SesionUsuario.token } }
+    val liquidadorRepository = remember { LiquidadorRepository() }
+    val authRepository = remember { AuthRepository() }
+
+    var usuario by remember(idUsuario) {
+        mutableStateOf(SesionUsuario.usuarioActual ?: sesionPrefs.leerUsuario())
+    }
+    var resumen by remember { mutableStateOf(ResumenAsegurado(0, 0, 0)) }
+    var misSiniestros by remember { mutableStateOf<List<SiniestroAsegurado>>(emptyList()) }
+
+    LaunchedEffect(idUsuario, token) {
+        if (token.isBlank()) return@LaunchedEffect
+        if (usuario == null) {
+            runCatching { authRepository.obtenerPerfilActual(token) }
+                .onSuccess { usuario = it }
+        }
+        runCatching { liquidadorRepository.listarSiniestros(token) }
+            .onSuccess { todos ->
+                val propios = todos.filter { it.idAsegurado == null || it.idAsegurado == idUsuario }
+                val cerrados = propios.count { it.estado.equals("Cerrado", ignoreCase = true) }
+                resumen = ResumenAsegurado(
+                    total = propios.size,
+                    enProceso = propios.size - cerrados,
+                    completados = cerrados
+                )
+                misSiniestros = propios.take(3).map { it.aSiniestroAsegurado() }
+            }
     }
 
     val ui by viewModel.ui.collectAsState()
@@ -259,14 +289,14 @@ fun ConsultaSiniestroScreen(
                                 capitalization = KeyboardCapitalization.Characters,
                                 imeAction = ImeAction.Search
                             ),
-                            keyboardActions = KeyboardActions(onSearch = { viewModel.buscar() }),
+                            keyboardActions = KeyboardActions(onSearch = { viewModel.buscar(token) }),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         Spacer(modifier = Modifier.height(14.dp))
 
                         Button(
-                            onClick = viewModel::buscar,
+                            onClick = { viewModel.buscar(token) },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier
@@ -394,7 +424,7 @@ fun ConsultaSiniestroScreen(
             onDismissRequest = onBienvenidaMostrada,
             title = {
                 Text(
-                    text = "Bienvenido, ${usuario.nombre}",
+                    text = "Bienvenido, ${usuario?.nombre.orEmpty()}",
                     fontWeight = FontWeight.Bold
                 )
             },

@@ -2,6 +2,8 @@ package cl.duocuc.miregistro.data.remote
 
 import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.Documento
+import cl.duocuc.miregistro.model.Siniestro
+import cl.duocuc.miregistro.model.SiniestroAsegurado
 import cl.duocuc.miregistro.model.SiniestroResumen
 import cl.duocuc.miregistro.model.Usuario
 import java.text.SimpleDateFormat
@@ -166,12 +168,41 @@ data class SolicitarDocumentoRequest(
     val descripcion: String? = null
 )
 
+fun formatearEstadoSiniestro(estadoRaw: String?): String = when (estadoRaw?.trim()?.uppercase()) {
+    "RECIBIDO" -> "Recibido"
+    "EN_REVISION", "EN EVALUACION", "EN EVALUACIÓN" -> "En evaluación"
+    "DOCUMENTACION_PENDIENTE", "DOCUMENTACIÓN PENDIENTE" -> "En evaluación"
+    "EN_LIQUIDACION", "EN LIQUIDACION", "EN LIQUIDACIÓN" -> "En liquidación"
+    "LIQUIDADO", "CERRADO" -> "Cerrado"
+    "RECHAZADO" -> "Cerrado"
+    else -> estadoRaw?.takeIf { it.isNotBlank() } ?: "Recibido"
+}
+
+fun aEstadoBackend(estadoUi: String): String = when (estadoUi.trim().lowercase()) {
+    "recibido" -> "RECIBIDO"
+    "en evaluación", "en evaluacion", "en_revision" -> "EN_REVISION"
+    "en liquidación", "en liquidacion", "en_liquidacion" -> "EN_LIQUIDACION"
+    "cerrado", "liquidado" -> "LIQUIDADO"
+    else -> estadoUi.trim().uppercase().replace(" ", "_")
+}
+
 fun SiniestroResumenResponse.aSiniestroResumen() = SiniestroResumen(
     numero = numero,
     cliente = nombreAsegurado ?: "Asegurado #${idAsegurado ?: 0}",
     tipo = tipo,
+    estado = formatearEstadoSiniestro(estado),
+    fecha = fechaSiniestro ?: fechaCreacion ?: "",
+    descripcion = descripcion ?: "",
+    idAsegurado = idAsegurado,
+    idLiquidador = idLiquidador
+)
+
+fun SiniestroResumen.aSiniestroAsegurado() = SiniestroAsegurado(
+    numero = numero,
+    tipo = tipo,
+    descripcion = descripcion,
     estado = estado,
-    fecha = fechaSiniestro ?: fechaCreacion ?: ""
+    fecha = fecha
 )
 
 fun SiniestroDetalleResponse.aDetalleSiniestro() = DetalleSiniestro(
@@ -179,7 +210,38 @@ fun SiniestroDetalleResponse.aDetalleSiniestro() = DetalleSiniestro(
     cliente = nombreAsegurado ?: "Asegurado #$idAsegurado",
     placa = "",
     prioridad = "Media",
-    estado = estado,
+    estado = formatearEstadoSiniestro(estado),
     comentario = descripcion ?: "",
-    documentos = documentos.map { Documento(nombre = it.nombre, recibido = it.recibido) }
+    documentos = documentos.map {
+        Documento(
+            nombre = it.nombre,
+            recibido = it.recibido,
+            id = it.id,
+            descripcion = it.descripcion ?: it.mensaje
+        )
+    },
+    tipo = tipo,
+    fecha = fechaSiniestro ?: fechaCreacion ?: "",
+    idAsegurado = idAsegurado
 )
+
+fun DetalleSiniestro.aSiniestro(): Siniestro {
+    val idEtapaCalculado = when {
+        estado.equals("Recibido", ignoreCase = true) -> 1L
+        estado.equals("En evaluación", ignoreCase = true) -> 2L
+        estado.equals("En liquidación", ignoreCase = true) -> 3L
+        estado.equals("Cerrado", ignoreCase = true) -> 4L
+        else -> 1L
+    }
+    return Siniestro(
+        numero = numero,
+        aseguradoNombre = cliente,
+        companiaNombre = "Seguros BPO",
+        tipoSiniestro = tipo.ifBlank { "Siniestro" },
+        fechaOcurrencia = fecha,
+        idEtapa = idEtapaCalculado,
+        etapaNombre = estado,
+        fechaUltimaActualizacion = fecha,
+        comentario = comentario
+    )
+}

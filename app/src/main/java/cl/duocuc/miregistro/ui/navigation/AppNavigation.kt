@@ -1,13 +1,17 @@
 package cl.duocuc.miregistro.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,8 +23,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import cl.duocuc.miregistro.data.SesionPreferencias
 import cl.duocuc.miregistro.data.SesionUsuario
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.remote.aSiniestro
+import cl.duocuc.miregistro.data.repository.LiquidadorRepository
+import cl.duocuc.miregistro.model.Siniestro
 import cl.duocuc.miregistro.ui.screens.AdjuntarEvidenciaScreen
 import cl.duocuc.miregistro.ui.screens.CambiarClaveTemporalScreen
 import cl.duocuc.miregistro.ui.screens.ConsultaSiniestroScreen
@@ -112,8 +119,9 @@ fun AppNavigation(modifier: Modifier = Modifier) {
         composable("recuperar_clave") {
             RecuperarClaveScreen(
                 onVolver = { navController.popBackStack() },
-                onRecuperarExitoso = { correoValidado ->
-                    navController.navigate("nueva_contrasena/$correoValidado") {
+                onRecuperarExitoso = { resetToken ->
+                    val tokenCodificado = Uri.encode(resetToken)
+                    navController.navigate("nueva_contrasena/$tokenCodificado") {
                         popUpTo("recuperar_clave") { inclusive = true }
                     }
                 }
@@ -121,15 +129,15 @@ fun AppNavigation(modifier: Modifier = Modifier) {
         }
 
         composable(
-            route = "nueva_contrasena/{correo}",
-            arguments = listOf(navArgument("correo") { type = NavType.StringType })
+            route = "nueva_contrasena/{resetToken}",
+            arguments = listOf(navArgument("resetToken") { type = NavType.StringType })
         ) { entry ->
-            val correo = entry.arguments?.getString("correo") ?: ""
+            val resetToken = Uri.decode(entry.arguments?.getString("resetToken") ?: "")
             NuevaContrasenaScreen(
-                correo = correo,
+                resetToken = resetToken,
                 onContrasenaActualizada = {
                     navController.navigate("login") {
-                        popUpTo("nueva_contrasena/$correo") { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 }
             )
@@ -294,31 +302,60 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             val numeroIngresado = entry.arguments?.getString("numero") ?: ""
             val idUsuario = entry.arguments?.getLong("id") ?: 0L
             val contexto = LocalContext.current
-            val db = UsuarioDbHelper(contexto)
+            val token = remember {
+                SesionPreferencias(contexto).leerToken().ifBlank { SesionUsuario.token }
+            }
+            val repository = remember { LiquidadorRepository() }
 
-            val siniestroReal = db.buscarSiniestroSeguro(numeroIngresado, idUsuario)
+            var cargando by remember { mutableStateOf(true) }
+            var siniestroReal by remember { mutableStateOf<Siniestro?>(null) }
 
-            if (siniestroReal != null) {
-                if (siniestroReal.etapaNombre.equals("Cerrado", ignoreCase = true)) {
-                    SiniestroCerradoScreen(
-                        siniestro = siniestroReal,
-                        onVolver = { navController.popBackStack() }
-                    )
-                } else {
-                    DetalleSiniestroScreen(
-                        siniestro = siniestroReal,
-                        onVolver = { navController.popBackStack() },
-                        onAdjuntarEvidencia = {
-                            navController.navigate("evidencia/${siniestroReal.numero}")
+            LaunchedEffect(numeroIngresado, idUsuario, token) {
+                cargando = true
+                runCatching { repository.detalleSiniestro(token, numeroIngresado) }
+                    .onSuccess { det ->
+                        siniestroReal = if (det.idAsegurado == 0L || det.idAsegurado == idUsuario) {
+                            det.aSiniestro()
+                        } else {
+                            null
                         }
-                    )
+                    }
+                    .onFailure {
+                        siniestroReal = null
+                    }
+                cargando = false
+            }
+
+            when {
+                cargando -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Siniestro no encontrado o acceso denegado", fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { navController.popBackStack() }) {
-                            Text("Volver al buscador")
+                siniestroReal != null -> {
+                    val siniestro = siniestroReal!!
+                    if (siniestro.etapaNombre.equals("Cerrado", ignoreCase = true)) {
+                        SiniestroCerradoScreen(
+                            siniestro = siniestro,
+                            onVolver = { navController.popBackStack() }
+                        )
+                    } else {
+                        DetalleSiniestroScreen(
+                            siniestro = siniestro,
+                            onVolver = { navController.popBackStack() },
+                            onAdjuntarEvidencia = {
+                                navController.navigate("evidencia/${siniestro.numero}")
+                            }
+                        )
+                    }
+                }
+                else -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Siniestro no encontrado o acceso denegado", fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { navController.popBackStack() }) {
+                                Text("Volver al buscador")
+                            }
                         }
                     }
                 }

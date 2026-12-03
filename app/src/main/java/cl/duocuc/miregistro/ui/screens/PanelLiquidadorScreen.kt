@@ -53,7 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.model.ResumenPanel
 import cl.duocuc.miregistro.model.SiniestroResumen
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
@@ -77,12 +78,17 @@ fun PanelLiquidadorScreen(
     viewModel: PanelLiquidadorViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val db = remember { UsuarioDbHelper(context) }
+    val token = remember {
+        SesionPreferencias(context).leerToken().ifBlank { SesionUsuario.token }
+    }
     val ui by viewModel.ui.collectAsState()
     val solicitudesPendientes by viewModel.solicitudesPendientes.collectAsState()
+    val numerosConDocsPendientes by viewModel.numerosConDocsPendientes.collectAsState()
     var seccionActual by remember { mutableStateOf(SeccionLiquidador.INICIO) }
 
-    LaunchedEffect(idLiquidador) { viewModel.cargar(idLiquidador.toString()) }
+    LaunchedEffect(idLiquidador, token) {
+        viewModel.cargar(token)
+    }
 
     BackHandler(enabled = seccionActual != SeccionLiquidador.INICIO) {
         seccionActual = SeccionLiquidador.INICIO
@@ -96,10 +102,8 @@ fun PanelLiquidadorScreen(
         ui.siniestros.filter { it.estado.equals("Cerrado", ignoreCase = true) }
     }
 
-    val casosConDocsPendientes = remember(ui.siniestros, ui.resumen.pendientesDocs) {
-        ui.siniestros.filter { s ->
-            db.detalleSiniestro(s.numero)?.documentos?.any { !it.recibido } == true
-        }
+    val casosConDocsPendientes = remember(ui.siniestros, numerosConDocsPendientes) {
+        ui.siniestros.filter { s -> s.numero in numerosConDocsPendientes }
     }
 
     val listaFiltrada = when (seccionActual) {
@@ -268,7 +272,7 @@ fun PanelLiquidadorScreen(
                                 estadoSolicitado = solicitudesPendientes[detalle.numero],
                                 mensaje = ui.mensaje,
                                 onGuardarEstado = { nuevoEstado -> viewModel.guardarEstado(nuevoEstado) },
-                                onEnviarComentario = { },
+                                onEnviarComentario = { comentario -> viewModel.enviarComentario(comentario) },
                                 onSolicitarDocumento = viewModel::solicitarDocumento
                             )
                         }

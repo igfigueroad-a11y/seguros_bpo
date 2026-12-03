@@ -11,7 +11,20 @@ class AuthRepository(
 ) {
     suspend fun login(correo: String, contrasena: String): Pair<String, Usuario> {
         val resp = llamarApi { api.login(LoginRequest(correo.trim(), contrasena)) }
-        return resp.token to resp.usuario.aUsuario()
+        val usuario = resp.usuario.aUsuario()
+        SesionUsuario.usuarioActual = usuario
+        SesionUsuario.token = resp.token
+        return resp.token to usuario
+    }
+
+    suspend fun obtenerPerfilActual(token: String): Usuario {
+        val usuario = llamarApi { api.me(RetrofitClient.bearer(token)) }.aUsuario()
+        SesionUsuario.usuarioActual = usuario
+        return usuario
+    }
+
+    suspend fun obtenerUsuarioPorId(token: String, id: Long): Usuario {
+        return llamarApi { api.usuarioPorId(RetrofitClient.bearer(token), id) }.aUsuario()
     }
 
     suspend fun registrar(
@@ -55,7 +68,7 @@ class AuthRepository(
         resp2: String,
         resp3: String
     ): String {
-        val req = ValidarRespuestasRequest(correo, resp1, resp2, resp3)
+        val req = ValidarRespuestasRequest(correo.trim(), resp1.trim(), resp2.trim(), resp3.trim())
         return llamarApi { api.validarRespuestas(req) }.resetToken
     }
 

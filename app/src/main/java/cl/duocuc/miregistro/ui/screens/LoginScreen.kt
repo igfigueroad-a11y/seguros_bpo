@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cl.duocuc.miregistro.R
 import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.model.LoginUiState
 import cl.duocuc.miregistro.model.Usuario
 import cl.duocuc.miregistro.ui.components.BotonPrincipal
@@ -53,6 +54,7 @@ fun LoginScreen(
         LoginViewModel(
             onGuardarSesion = { id, rolId, token ->
                 sesion.guardar(id, rolId, token)
+                SesionUsuario.usuarioActual?.let { sesion.guardarUsuario(it, token) }
             }
         )
     }
@@ -61,6 +63,7 @@ fun LoginScreen(
 
     LaunchedEffect(estado.usuario) {
         estado.usuario?.let { usuario ->
+            sesion.guardarUsuario(usuario, SesionUsuario.token)
             onLoginExitoso(usuario)
             vm.onLoginConsumido()
         }
