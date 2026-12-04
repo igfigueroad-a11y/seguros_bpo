@@ -1,5 +1,6 @@
 package cl.duocuc.miregistro.viewmodel
 
+import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.duocuc.miregistro.data.AuthRepository
@@ -15,6 +16,7 @@ data class PanelAdminUiState(
     val nombre: String = "",
     val apellido: String = "",
     val rut: String = "",
+    val correoPersonal: String = "",
     val rolSeleccionado: String = "LIQUIDADOR",
     val cargando: Boolean = false,
     val error: String? = null,
@@ -32,6 +34,7 @@ class PanelAdminViewModel(
     fun onNombreCambia(v: String) = _ui.update { it.copy(nombre = v, error = null) }
     fun onApellidoCambia(v: String) = _ui.update { it.copy(apellido = v, error = null) }
     fun onRutCambia(v: String) = _ui.update { it.copy(rut = v, error = null) }
+    fun onCorreoPersonalCambia(v: String) = _ui.update { it.copy(correoPersonal = v, error = null) }
     fun onRolCambia(v: String) = _ui.update { it.copy(rolSeleccionado = v, error = null) }
 
     fun cargarPersonal(token: String) {
@@ -45,8 +48,15 @@ class PanelAdminViewModel(
 
     fun crearUsuarioInterno(token: String) {
         val actual = _ui.value
-        if (actual.nombre.isBlank() || actual.apellido.isBlank() || actual.rut.isBlank()) {
-            _ui.update { it.copy(error = "Completa nombre, apellido y RUT") }
+        val correoTrim = actual.correoPersonal.trim()
+
+        if (actual.nombre.isBlank() || actual.apellido.isBlank() || actual.rut.isBlank() || correoTrim.isBlank()) {
+            _ui.update { it.copy(error = "Completa nombre, apellido, RUT y correo personal") }
+            return
+        }
+
+        if (!Patterns.EMAIL_ADDRESS.matcher(correoTrim).matches()) {
+            _ui.update { it.copy(error = "Ingresa un correo personal válido") }
             return
         }
 
@@ -59,7 +69,8 @@ class PanelAdminViewModel(
                     nombre = actual.nombre,
                     apellido = actual.apellido,
                     rut = actual.rut,
-                    rol = actual.rolSeleccionado
+                    rol = actual.rolSeleccionado,
+                    correoPersonal = correoTrim
                 )
             }.onSuccess { creado ->
                 _ui.update {
@@ -68,6 +79,7 @@ class PanelAdminViewModel(
                         nombre = "",
                         apellido = "",
                         rut = "",
+                        correoPersonal = "",
                         ultimoCreado = creado
                     )
                 }

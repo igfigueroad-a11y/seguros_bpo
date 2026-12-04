@@ -1,6 +1,5 @@
 package cl.duocuc.miregistro.ui.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MarkEmailRead
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,9 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +57,6 @@ fun PanelAdminScreen(
     viewModel: PanelAdminViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     val sesionPrefs = remember { SesionPreferencias(context) }
     val token = remember { sesionPrefs.leerToken().ifBlank { SesionUsuario.token } }
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -120,7 +116,7 @@ fun PanelAdminScreen(
                     )
 
                     Text(
-                        text = "El sistema generará automáticamente el correo corporativo (@bposeguros.cl) y una clave temporal.",
+                        text = "El sistema generará el correo corporativo (@bposeguros.cl) y enviará la contraseña temporal al correo personal del usuario.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -163,6 +159,13 @@ fun PanelAdminScreen(
                         icono = R.drawable.ic_persona
                     )
 
+                    CampoTexto(
+                        valor = ui.correoPersonal,
+                        onValorCambia = viewModel::onCorreoPersonalCambia,
+                        etiqueta = "Correo personal (ej. usuario@gmail.com)",
+                        icono = R.drawable.ic_persona
+                    )
+
                     ui.error?.let {
                         Text(
                             text = it,
@@ -172,7 +175,7 @@ fun PanelAdminScreen(
                     }
 
                     BotonPrincipal(
-                        texto = "Generar credenciales",
+                        texto = "Crear y enviar credenciales",
                         habilitado = !ui.cargando,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { viewModel.crearUsuarioInterno(token) }
@@ -199,30 +202,31 @@ fun PanelAdminScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                imageVector = Icons.Default.MarkEmailRead,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                             Text(
-                                text = "Credenciales generadas (${creado.rol})",
+                                text = "Credenciales enviadas por correo (${creado.rol})",
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
-                            IconButton(onClick = {
-                                val textoCopiar = "Correo: ${creado.correo} | Clave temporal: ${creado.claveTemporal}"
-                                clipboard.setText(AnnotatedString(textoCopiar))
-                                Toast.makeText(context, "Credenciales copiadas", Toast.LENGTH_SHORT).show()
-                            }) {
-                                Icon(
-                                    imageVector = Icons.Default.ContentCopy,
-                                    contentDescription = "Copiar credenciales",
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
                         }
 
-                        Text("Nombre: ${creado.nombre}", fontSize = 14.sp)
+                        Text("Usuario: ${creado.nombre}", fontSize = 14.sp)
                         Text("Correo corporativo: ${creado.correo}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("Contraseña temporal: ${creado.claveTemporal}", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        if (creado.correoPersonal.isNotBlank()) {
+                            Text("Enviado a: ${creado.correoPersonal}", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        }
+                        Text(
+                            text = "La contraseña temporal fue enviada al correo personal del usuario. Al ingresar por primera vez deberá cambiarla.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

@@ -44,7 +44,8 @@ data class CrearUsuarioInternoRequest(
     val nombre: String,
     val apellido: String,
     val rut: String,
-    val rol: String
+    val rol: String,
+    val correoPersonal: String
 )
 
 data class UsuarioInternoResponse(
@@ -52,9 +53,10 @@ data class UsuarioInternoResponse(
     val nombre: String,
     val rut: String,
     val correo: String,
+    val correoPersonal: String = "",
     val rol: String,
     val estado: String,
-    val claveTemporal: String,
+    val claveTemporal: String? = null,
     val mensaje: String
 )
 

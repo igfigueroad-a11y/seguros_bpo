@@ -45,13 +45,15 @@ class AuthRepository(
         nombre: String,
         apellido: String,
         rut: String,
-        rol: String
+        rol: String,
+        correoPersonal: String
     ): UsuarioInternoResponse {
         val req = CrearUsuarioInternoRequest(
             nombre = nombre.trim(),
             apellido = apellido.trim(),
             rut = rut.trim(),
-            rol = rol.trim().uppercase()
+            rol = rol.trim().uppercase(),
+            correoPersonal = correoPersonal.trim().lowercase()
         )
         return llamarApi { api.crearUsuarioInterno(RetrofitClient.bearer(token), req) }
     }
