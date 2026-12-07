@@ -3,6 +3,7 @@ package cl.duocuc.miregistro.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.duocuc.miregistro.data.AuthRepository
+import cl.duocuc.miregistro.utils.Validaciones
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,14 +19,6 @@ class RegistroViewModel(
     private val _mensajeError = MutableStateFlow<String?>(null)
     val mensajeError: StateFlow<String?> = _mensajeError.asStateFlow()
 
-    private fun esContrasenaValida(password: String): Boolean {
-        if (password.length < 8) return false
-        if (!password.any { it.isUpperCase() }) return false
-        if (!password.any { it.isDigit() }) return false
-        if (!password.any { !it.isLetterOrDigit() }) return false
-        return true
-    }
-
     fun registrar(
         nombre: String,
         rut: String,
@@ -39,30 +32,21 @@ class RegistroViewModel(
         preg3: String,
         resp3: String
     ) {
-        if (
-            nombre.isBlank() ||
-            rut.isBlank() ||
-            correo.isBlank() ||
-            contrasena.isBlank() ||
-            confirmarContrasena.isBlank()
-        ) {
-            _mensajeError.value = "Completa todos los datos personales"
-            return
-        }
-        if (contrasena != confirmarContrasena) {
-            _mensajeError.value = "Las contraseñas no coinciden"
-            return
-        }
-        if (preg1.isBlank() || preg2.isBlank() || preg3.isBlank()) {
-            _mensajeError.value = "Debes seleccionar las 3 preguntas de seguridad"
-            return
-        }
-        if (resp1.isBlank() || resp2.isBlank() || resp3.isBlank()) {
-            _mensajeError.value = "Debes responder las 3 preguntas de seguridad"
-            return
-        }
-        if (!esContrasenaValida(contrasena)) {
-            _mensajeError.value = "La contraseña debe tener al menos 8 caracteres, 1 mayúscula, 1 número y 1 carácter especial"
+        val errorValidacion = Validaciones.validarRegistro(
+            nombre = nombre,
+            rut = rut,
+            correo = correo,
+            contrasena = contrasena,
+            confirmarContrasena = confirmarContrasena,
+            preg1 = preg1,
+            resp1 = resp1,
+            preg2 = preg2,
+            resp2 = resp2,
+            preg3 = preg3,
+            resp3 = resp3
+        )
+        if (errorValidacion != null) {
+            _mensajeError.value = errorValidacion
             return
         }
 
