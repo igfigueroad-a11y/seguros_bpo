@@ -2,10 +2,10 @@ package cl.duocuc.miregistro.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cl.duocuc.miregistro.R
 import cl.duocuc.miregistro.data.AuthRepository
 import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.model.LoginUiState
+import cl.duocuc.miregistro.utils.Validaciones
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,8 +19,6 @@ class LoginViewModel(
 
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
-
-    private val regexCorreo = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
     fun onCorreoCambia(valor: String) {
         _uiState.update {
@@ -40,14 +38,8 @@ class LoginViewModel(
 
     fun onIngresar() {
         val estado = _uiState.value
-
-        val errorCorreo = when {
-            estado.correo.isBlank() -> R.string.login_error_correo_vacio
-            !regexCorreo.matches(estado.correo.trim()) -> R.string.login_error_correo_invalido
-            else -> null
-        }
-        val errorContrasena =
-            if (estado.contrasena.isEmpty()) R.string.login_error_contrasena_vacia else null
+        val errorCorreo = Validaciones.validarCorreoLogin(estado.correo)
+        val errorContrasena = Validaciones.validarContrasenaLogin(estado.contrasena)
 
         if (errorCorreo != null || errorContrasena != null) {
             _uiState.update {

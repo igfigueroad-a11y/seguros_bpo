@@ -1,11 +1,11 @@
 package cl.duocuc.miregistro.viewmodel
 
-import android.util.Patterns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.duocuc.miregistro.data.AuthRepository
 import cl.duocuc.miregistro.data.remote.UsuarioInternoResponse
 import cl.duocuc.miregistro.model.Usuario
+import cl.duocuc.miregistro.utils.Validaciones
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,14 +49,14 @@ class PanelAdminViewModel(
     fun crearUsuarioInterno(token: String) {
         val actual = _ui.value
         val correoTrim = actual.correoPersonal.trim()
-
-        if (actual.nombre.isBlank() || actual.apellido.isBlank() || actual.rut.isBlank() || correoTrim.isBlank()) {
-            _ui.update { it.copy(error = "Completa nombre, apellido, RUT y correo personal") }
-            return
-        }
-
-        if (!Patterns.EMAIL_ADDRESS.matcher(correoTrim).matches()) {
-            _ui.update { it.copy(error = "Ingresa un correo personal válido") }
+        val errorValidacion = Validaciones.validarUsuarioInterno(
+            nombre = actual.nombre,
+            apellido = actual.apellido,
+            rut = actual.rut,
+            correoPersonal = correoTrim
+        )
+        if (errorValidacion != null) {
+            _ui.update { it.copy(error = errorValidacion) }
             return
         }
 
