@@ -272,15 +272,16 @@ fun PanelLiquidadorScreen(
                                 estadoSolicitado = solicitudesPendientes[detalle.numero],
                                 mensaje = ui.mensaje,
                                 onGuardarEstado = { nuevoEstado ->
-                                    viewModel.guardarEstado(
-                                        nuevoEstado
-                                    )
+                                    viewModel.guardarEstado(nuevoEstado)
                                 },
                                 onSolicitarDocumento = { tipoDocumento, comentarioLiquidador ->
                                     viewModel.solicitarDocumento(
                                         tipoDocumento,
                                         comentarioLiquidador
                                     )
+                                },
+                                onEliminarDocumento = { idDocumento ->
+                                    viewModel.eliminarDocumento(idDocumento)
                                 }
                             )
                         }

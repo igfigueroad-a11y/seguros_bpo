@@ -58,7 +58,13 @@ class LiquidadorRepository(
                 }
             )
         }.aDetalleSiniestro()
-
+    suspend fun eliminarDocumento(token: String, numero: String, idDocumento: Long) {
+        api.eliminarDocumento(
+            authorization = RetrofitClient.bearer(token),
+            numero = numero.trim().uppercase(),
+            idDocumento = idDocumento
+        )
+    }
     suspend fun listarSiniestrosAsegurado(token: String): List<SiniestroResumen> =
         llamarApi { api.listarAsegurado(RetrofitClient.bearer(token)) }
             .map { it.aSiniestroResumen() }

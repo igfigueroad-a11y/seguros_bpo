@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -36,6 +37,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -78,7 +80,8 @@ fun DetalleSiniestroPanel(
     estadoSolicitado: String? = null,
     mensaje: String?,
     onGuardarEstado: (String) -> Unit,
-    onSolicitarDocumento: (String, String) -> Unit
+    onSolicitarDocumento: (String, String) -> Unit,
+    onEliminarDocumento: (Long) -> Unit = {}
 ) {
     var estado by remember(d.numero, d.estado) { mutableStateOf(d.estado) }
     var expandidoEstado by remember { mutableStateOf(false) }
@@ -217,7 +220,6 @@ fun DetalleSiniestroPanel(
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-            // CUADRO 1: Mensaje / Motivo enviado por el asegurado (Solo lectura)
             Text(
                 text = "Motivo y detalle enviado por el asegurado",
                 fontWeight = FontWeight.Bold,
@@ -368,17 +370,19 @@ fun DetalleSiniestroPanel(
             } else {
                 d.documentos.forEach { doc ->
                     Row(
-                        verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(vertical = 2.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
                     ) {
                         Icon(
                             imageVector = if (doc.recibido) Icons.Filled.CheckCircle else Icons.Filled.Warning,
                             contentDescription = null,
                             tint = if (doc.recibido) colorVerde else colorNaranja,
-                            modifier = Modifier.size(20.dp).padding(top = 2.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (doc.recibido) "${doc.nombre} (Recibido)" else "Pendiente: ${doc.nombre}",
                                 color = if (doc.recibido) colorVerde else colorNaranja,
@@ -393,13 +397,25 @@ fun DetalleSiniestroPanel(
                                 )
                             }
                         }
+                        if (!estaCerrado && doc.id > 0L) {
+                            IconButton(
+                                onClick = { onEliminarDocumento(doc.id) },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Eliminar comentario",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-            // CUADRO 2: Solicitud de documento + Comentario del Liquidador (Controlado con límite)
             val limiteSolicitudes = 3
             val maxCaracteresComentario = 200
             val pendientesCount = d.documentos.count { !it.recibido }

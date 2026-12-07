@@ -116,4 +116,17 @@ class PanelLiquidadorViewModel(
             }
         }
     }
+
+    fun eliminarDocumento(idDocumento: Long) {
+        val numero = _ui.value.seleccionado?.numero ?: return
+        viewModelScope.launch {
+            runCatching {
+                repository.eliminarDocumento(tokenActual, numero, idDocumento)
+            }.onSuccess {
+                refrescar(numero, "Comentario eliminado correctamente")
+            }.onFailure { error ->
+                refrescar(numero, error.message ?: "No se pudo eliminar el comentario")
+            }
+        }
+    }
 }
