@@ -8,7 +8,7 @@ Aplicación móvil nativa Android desarrollada en **Kotlin** y **Jetpack Compose
   * **Ignacio Antonio Figueroa Díaz**
   * **Gabriel González**
 * **Repositorio GitHub:** `https://github.com/igfigueroad-a11y/seguros_bpo`
-* **Tablero de Planificación (Trello):** *(Agregar enlace del tablero Trello del equipo)*
+* **Tablero de Planificación (Trello):https://trello.com/invite/b/6ab81da844cbc0df801f0a1a/ATTI6b98c05646e8181c5051319aa471b555093C1420/seguimiento-movil-del-estado-de-siniestros-para-clientes-de-servicios-bpo
 
 ---
 
