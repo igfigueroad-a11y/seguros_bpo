@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -36,7 +37,6 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -57,9 +57,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duocuc.miregistro.data.AjustesTema
-import cl.duocuc.miregistro.data.UsuarioDbHelper
 import cl.duocuc.miregistro.model.DetalleSiniestro
+import cl.duocuc.miregistro.model.estadosPermitidosDesde
 import java.io.File
+
+private val TIPOS_DOCUMENTO_SOLICITUD = listOf(
+    "Fotografía de daños / evidencia visual",
+    "Archivo PDF / Documento escaneado",
+    "Padrón o Permiso de Circulación",
+    "Licencia de Conducir / Cédula",
+    "Parte Policial o Constancia",
+    "Presupuesto o Cotización de Taller",
+    "Otro documento / archivo"
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,17 +78,20 @@ fun DetalleSiniestroPanel(
     estadoSolicitado: String? = null,
     mensaje: String?,
     onGuardarEstado: (String) -> Unit,
-    onEnviarComentario: (String) -> Unit,
-    onSolicitarDocumento: (String) -> Unit
+    onSolicitarDocumento: (String, String) -> Unit
 ) {
     var estado by remember(d.numero, d.estado) { mutableStateOf(d.estado) }
-    var comentario by remember(d.numero, d.comentario) { mutableStateOf(d.comentario) }
-    var expandido by remember { mutableStateOf(false) }
-    var errorComentario by remember { mutableStateOf(false) }
-    var mensajeExitoComentario by remember(d.numero) { mutableStateOf(false) }
+    var expandidoEstado by remember { mutableStateOf(false) }
+
+    var tipoDocumentoSeleccionado by remember(d.numero) {
+        mutableStateOf(TIPOS_DOCUMENTO_SOLICITUD.first())
+    }
+    var expandidoTipoDoc by remember { mutableStateOf(false) }
+    var comentarioLiquidador by remember(d.numero) { mutableStateOf("") }
+    var errorComentario by remember(d.numero) { mutableStateOf(false) }
 
     val estadosPermitidos = remember(d.estado) {
-        UsuarioDbHelper.estadosPermitidosDesde(d.estado)
+        estadosPermitidosDesde(d.estado)
     }
     val estaCerrado = d.estado.equals("Cerrado", ignoreCase = true)
     val tieneSolicitudPendiente = !estadoSolicitado.isNullOrBlank()
@@ -106,7 +119,11 @@ fun DetalleSiniestroPanel(
                 color = colorPrincipal
             )
             Text(
-                text = "${d.cliente}  ·  Placa ${d.placa}  ·  Prioridad ${d.prioridad}",
+                text = buildString {
+                    append(d.cliente)
+                    if (d.placa.isNotBlank()) append("  ·  Placa ${d.placa}")
+                    if (d.tipo.isNotBlank()) append("  ·  ${d.tipo}")
+                },
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -137,8 +154,8 @@ fun DetalleSiniestroPanel(
                 color = MaterialTheme.colorScheme.onSurface
             )
             ExposedDropdownMenuBox(
-                expanded = expandido && !bloqueoEstado,
-                onExpandedChange = { if (!bloqueoEstado) expandido = it }
+                expanded = expandidoEstado && !bloqueoEstado,
+                onExpandedChange = { if (!bloqueoEstado) expandidoEstado = it }
             ) {
                 OutlinedTextField(
                     value = estado,
@@ -153,7 +170,7 @@ fun DetalleSiniestroPanel(
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expandido)
+                            ExposedDropdownMenuDefaults.TrailingIcon(expandidoEstado)
                         }
                     },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -163,8 +180,8 @@ fun DetalleSiniestroPanel(
                     modifier = Modifier.menuAnchor().fillMaxWidth()
                 )
                 ExposedDropdownMenu(
-                    expanded = expandido && !bloqueoEstado,
-                    onDismissRequest = { expandido = false },
+                    expanded = expandidoEstado && !bloqueoEstado,
+                    onDismissRequest = { expandidoEstado = false },
                     containerColor = MaterialTheme.colorScheme.surface
                 ) {
                     estadosPermitidos.forEach { e ->
@@ -172,7 +189,7 @@ fun DetalleSiniestroPanel(
                             text = { Text(e, color = MaterialTheme.colorScheme.onSurface) },
                             onClick = {
                                 estado = e
-                                expandido = false
+                                expandidoEstado = false
                             }
                         )
                     }
@@ -183,7 +200,7 @@ fun DetalleSiniestroPanel(
                 text = when {
                     estaCerrado -> "Este siniestro está cerrado y no admite cambios de estado."
                     tieneSolicitudPendiente -> "Debes esperar la respuesta del analista antes de solicitar otro cambio."
-                    else -> "Todo cambio de estado requiere aprobación previa de un analista."
+                    else -> "Selecciona la siguiente etapa para actualizar el estado en el sistema."
                 },
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -195,30 +212,47 @@ fun DetalleSiniestroPanel(
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colorPrincipal)
             ) {
-                Text("Solicitar cambio de estado", fontWeight = FontWeight.Bold)
+                Text("Actualizar estado", fontWeight = FontWeight.Bold)
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
+            // CUADRO 1: Mensaje / Motivo enviado por el asegurado (Solo lectura)
             Text(
-                text = "Documentos recibidos",
+                text = "Motivo y detalle enviado por el asegurado",
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            d.documentos.forEach { doc ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
                     Icon(
-                        imageVector = if (doc.recibido) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                        imageVector = Icons.Default.Info,
                         contentDescription = null,
-                        tint = if (doc.recibido) colorVerde else colorNaranja,
-                        modifier = Modifier.size(20.dp)
+                        tint = colorPrincipal,
+                        modifier = Modifier.size(18.dp).padding(top = 2.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (doc.recibido) doc.nombre else "Falta documento: ${doc.nombre}",
-                        color = if (doc.recibido) colorVerde else colorNaranja,
-                        fontSize = 13.sp
+                        text = d.comentario.ifBlank {
+                            "El asegurado no dejó un comentario o motivo adicional en este caso."
+                        },
+                        fontSize = 13.sp,
+                        color = if (d.comentario.isBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
                 }
             }
@@ -317,17 +351,131 @@ fun DetalleSiniestroPanel(
                 }
             }
 
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
             Text(
-                text = "Comentario para el usuario",
+                text = "Documentos solicitados del caso",
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            if (d.documentos.isEmpty()) {
+                Text(
+                    text = "Sin documentos solicitados aún.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                d.documentos.forEach { doc ->
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (doc.recibido) Icons.Filled.CheckCircle else Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = if (doc.recibido) colorVerde else colorNaranja,
+                            modifier = Modifier.size(20.dp).padding(top = 2.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = if (doc.recibido) "${doc.nombre} (Recibido)" else "Pendiente: ${doc.nombre}",
+                                color = if (doc.recibido) colorVerde else colorNaranja,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!doc.descripcion.isNullOrBlank()) {
+                                Text(
+                                    text = "Nota: ${doc.descripcion}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+            // CUADRO 2: Solicitud de documento + Comentario del Liquidador (Controlado con límite)
+            val limiteSolicitudes = 3
+            val maxCaracteresComentario = 200
+            val pendientesCount = d.documentos.count { !it.recibido }
+            val limiteAlcanzado = pendientesCount >= limiteSolicitudes
+            val yaSolicitadoPendiente = d.documentos.any {
+                !it.recibido && it.nombre.equals(tipoDocumentoSeleccionado, ignoreCase = true)
+            }
+            val puedeEnviarSolicitud = !estaCerrado && !limiteAlcanzado && !yaSolicitadoPendiente
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Solicitar documento y comentario",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "$pendientesCount / $limiteSolicitudes pendientes",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (limiteAlcanzado) MaterialTheme.colorScheme.error else colorPrincipal
+                )
+            }
+
+            ExposedDropdownMenuBox(
+                expanded = expandidoTipoDoc && !estaCerrado && !limiteAlcanzado,
+                onExpandedChange = { if (!estaCerrado && !limiteAlcanzado) expandidoTipoDoc = it }
+            ) {
+                OutlinedTextField(
+                    value = tipoDocumentoSeleccionado,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = !estaCerrado && !limiteAlcanzado,
+                    label = { Text("Tipo de documento o archivo") },
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expandidoTipoDoc)
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colorPrincipal,
+                        unfocusedBorderColor = colorPrincipal.copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(
+                    expanded = expandidoTipoDoc && !estaCerrado && !limiteAlcanzado,
+                    onDismissRequest = { expandidoTipoDoc = false },
+                    containerColor = MaterialTheme.colorScheme.surface
+                ) {
+                    TIPOS_DOCUMENTO_SOLICITUD.forEach { tipoDoc ->
+                        DropdownMenuItem(
+                            text = { Text(tipoDoc, color = MaterialTheme.colorScheme.onSurface) },
+                            onClick = {
+                                tipoDocumentoSeleccionado = tipoDoc
+                                expandidoTipoDoc = false
+                            }
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
-                value = comentario,
-                onValueChange = {
-                    comentario = it
-                    if (it.isNotBlank()) errorComentario = false
+                value = comentarioLiquidador,
+                onValueChange = { nuevoTexto ->
+                    if (nuevoTexto.length <= maxCaracteresComentario) {
+                        comentarioLiquidador = nuevoTexto
+                        if (nuevoTexto.isNotBlank()) errorComentario = false
+                    }
+                },
+                enabled = !estaCerrado && !limiteAlcanzado,
+                label = { Text("Comentario o detalle para el asegurado") },
+                placeholder = {
+                    Text("Ej: Sube una foto nítida de la patente y el daño lateral")
                 },
                 minLines = 3,
                 isError = errorComentario,
@@ -336,38 +484,51 @@ fun DetalleSiniestroPanel(
                     unfocusedBorderColor = colorPrincipal.copy(alpha = 0.6f)
                 ),
                 supportingText = {
-                    if (errorComentario) {
-                        Text("El comentario no puede estar vacío para enviarlo", color = MaterialTheme.colorScheme.error)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = when {
+                                errorComentario -> "Escribe un comentario explicando qué necesitas"
+                                limiteAlcanzado -> "Límite de $limiteSolicitudes solicitudes pendientes alcanzado"
+                                yaSolicitadoPendiente -> "Ya hay una solicitud pendiente de este tipo"
+                                else -> "1 mensaje por solicitud"
+                            },
+                            color = if (errorComentario || limiteAlcanzado || yaSolicitadoPendiente) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        Text(
+                            text = "${comentarioLiquidador.length}/$maxCaracteresComentario",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        if (comentario.isBlank()) {
-                            errorComentario = true
-                        } else {
-                            errorComentario = false
-                            onEnviarComentario(comentario)
-                            mensajeExitoComentario = true
-                        }
-                    },
-                    border = BorderStroke(1.dp, colorPrincipal),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colorPrincipal),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Enviar comentario", fontSize = 12.sp) }
-
-                OutlinedButton(
-                    onClick = { onSolicitarDocumento("Presupuesto de reparación") },
-                    border = BorderStroke(1.dp, colorPrincipal),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colorPrincipal),
-                    modifier = Modifier.weight(1f)
-                ) { Text("Solicitar documento", fontSize = 12.sp) }
+            Button(
+                onClick = {
+                    if (comentarioLiquidador.isBlank()) {
+                        errorComentario = true
+                    } else {
+                        errorComentario = false
+                        val nota = comentarioLiquidador.trim()
+                        comentarioLiquidador = ""
+                        onSolicitarDocumento(tipoDocumentoSeleccionado, nota)
+                    }
+                },
+                enabled = puedeEnviarSolicitud,
+                colors = ButtonDefaults.buttonColors(containerColor = colorPrincipal),
+                modifier = Modifier.fillMaxWidth().height(46.dp)
+            ) {
+                Text("Solicitar documento y enviar comentario", fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
 
-            if (mensajeExitoComentario || mensaje != null) {
+            if (mensaje != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -381,7 +542,7 @@ fun DetalleSiniestroPanel(
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = colorVerde, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = mensaje ?: "Guardado correctamente",
+                            text = mensaje,
                             color = colorVerde,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold

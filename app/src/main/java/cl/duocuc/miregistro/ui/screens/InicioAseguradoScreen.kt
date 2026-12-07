@@ -21,13 +21,15 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,11 +41,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.AuthRepository
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
+import cl.duocuc.miregistro.data.remote.aSiniestroAsegurado
+import cl.duocuc.miregistro.data.repository.LiquidadorRepository
+import cl.duocuc.miregistro.model.AlertaDocumento
 import cl.duocuc.miregistro.model.FiltroSiniestro
+import cl.duocuc.miregistro.model.ResumenAsegurado
+import cl.duocuc.miregistro.model.SiniestroAsegurado
 import cl.duocuc.miregistro.ui.components.BotonPrincipal
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
 import cl.duocuc.miregistro.ui.components.HojaAlertasLiquidador
@@ -60,28 +66,82 @@ fun InicioAseguradoScreen(
     onVerDetalle: (String) -> Unit,
     onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier,
+    onCrearSiniestro: () -> Unit = {},
     onEditarPerfil: () -> Unit = {}
 ) {
     val contexto = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val db = remember { UsuarioDbHelper(contexto) }
+    val sesionPrefs = remember { SesionPreferencias(contexto) }
+    val token = remember { sesionPrefs.leerToken().ifBlank { SesionUsuario.token } }
+    val liquidadorRepository = remember { LiquidadorRepository() }
+    val authRepository = remember { AuthRepository() }
 
-    var version by remember { mutableIntStateOf(0) }
-    var filtro by remember { mutableStateOf(FiltroSiniestro.COMPLETADOS) }
+    var recarga by remember { mutableIntStateOf(0) }
+    var cargando by remember { mutableStateOf(true) }
+    var filtro by remember { mutableStateOf(FiltroSiniestro.TODOS) }
     var mostrarAlertas by remember { mutableStateOf(false) }
 
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) version++
+    var usuario by remember(idUsuario) {
+        mutableStateOf(SesionUsuario.usuarioActual ?: sesionPrefs.leerUsuario())
+    }
+    var todosSiniestros by remember { mutableStateOf<List<SiniestroAsegurado>>(emptyList()) }
+    var alertas by remember { mutableStateOf<List<AlertaDocumento>>(emptyList()) }
+
+    LaunchedEffect(idUsuario, token, recarga) {
+        if (token.isBlank()) {
+            cargando = false
+            return@LaunchedEffect
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        cargando = true
+        if (usuario == null) {
+            runCatching { authRepository.obtenerPerfilActual(token) }
+                .onSuccess { usuario = it }
+        }
+        runCatching { liquidadorRepository.listarSiniestrosAsegurado(token) }
+            .onSuccess { lista ->
+                todosSiniestros = lista.map { it.aSiniestroAsegurado() }
+
+                val alertasEncontradas = mutableListOf<AlertaDocumento>()
+                lista.filter {
+                    !it.estado.equals("Cerrado", ignoreCase = true) &&
+                    !it.estado.equals("Rechazado", ignoreCase = true)
+                }.forEach { s ->
+                    runCatching { liquidadorRepository.detalleSiniestroAsegurado(token, s.numero) }
+                        .onSuccess { det ->
+                            det.documentos.filter { !it.recibido }.forEach { doc ->
+                                alertasEncontradas.add(AlertaDocumento(det.numero, doc.nombre))
+                            }
+                        }
+                }
+                alertas = alertasEncontradas
+            }
+        cargando = false
     }
 
-    val usuario = remember(version, idUsuario) { db.buscarPorId(idUsuario) }
-    val resumen = remember(version, idUsuario) { db.resumenAsegurado(idUsuario) }
-    val lista = remember(version, idUsuario, filtro) { db.siniestrosDeAsegurado(idUsuario, filtro) }
-    val alertas = remember(version, idUsuario) { db.alertasDocumentos(idUsuario) }
+    val resumen = remember(todosSiniestros) {
+        val cerrados = todosSiniestros.count {
+            it.estado.equals("Cerrado", ignoreCase = true) ||
+            it.estado.equals("Rechazado", ignoreCase = true)
+        }
+        ResumenAsegurado(
+            total = todosSiniestros.size,
+            enProceso = todosSiniestros.size - cerrados,
+            completados = cerrados
+        )
+    }
+
+    val lista = remember(todosSiniestros, filtro) {
+        when (filtro) {
+            FiltroSiniestro.TODOS -> todosSiniestros
+            FiltroSiniestro.EN_PROCESO -> todosSiniestros.filter {
+                !it.estado.equals("Cerrado", ignoreCase = true) &&
+                !it.estado.equals("Rechazado", ignoreCase = true)
+            }
+            FiltroSiniestro.COMPLETADOS -> todosSiniestros.filter {
+                it.estado.equals("Cerrado", ignoreCase = true) ||
+                it.estado.equals("Rechazado", ignoreCase = true)
+            }
+        }
+    }
 
     val nombre = usuario?.nombre ?: "Usuario"
     val primerNombre = nombre.trim().split(" ").firstOrNull() ?: nombre
@@ -95,6 +155,7 @@ fun InicioAseguradoScreen(
         idUsuario = idUsuario,
         titulo = "Mi panel",
         rutaActual = "inicio",
+        onCrearSiniestro = onCrearSiniestro,
         onConsultarSiniestro = onConsultarSiniestro,
         onEditarPerfil = onEditarPerfil,
         onCerrarSesion = cerrarSesionLimpio,
@@ -109,12 +170,23 @@ fun InicioAseguradoScreen(
             }
         },
         bottomBar = {
-            Box(modifier = Modifier.fillMaxWidth().padding(Dimens.espacioPantalla)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.espacioPantalla, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 BotonPrincipal(
-                    texto = "Consultar estado de un siniestro",
-                    onClick = onConsultarSiniestro,
+                    texto = "Reportar nuevo siniestro",
+                    onClick = onCrearSiniestro,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = onConsultarSiniestro,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Consultar estado de un siniestro")
+                }
             }
         }
     ) { innerPadding ->
@@ -185,7 +257,11 @@ fun InicioAseguradoScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            if (lista.isEmpty()) {
+            if (cargando) {
+                Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else if (lista.isEmpty()) {
                 Text(
                     text = when (filtro) {
                         FiltroSiniestro.COMPLETADOS -> "Aún no tienes siniestros completados"
@@ -205,7 +281,8 @@ fun InicioAseguradoScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = Dimens.elevacionTarjeta)
                     ) {
                         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val cerrado = s.estado == "Cerrado"
+                            val cerrado = s.estado.equals("Cerrado", ignoreCase = true) ||
+                                s.estado.equals("Rechazado", ignoreCase = true)
                             Icon(
                                 imageVector = if (cerrado) Icons.Default.CheckCircle else Icons.Default.Schedule,
                                 contentDescription = null,

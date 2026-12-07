@@ -2,7 +2,7 @@ package cl.duocuc.miregistro.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cl.duocuc.miregistro.data.LiquidadorRepository
+import cl.duocuc.miregistro.data.repository.LiquidadorRepository
 import cl.duocuc.miregistro.model.ConsultaUiState
 import cl.duocuc.miregistro.utils.Validaciones
 import kotlinx.coroutines.flow.MutableStateFlow

@@ -1,13 +1,17 @@
 package cl.duocuc.miregistro.ui.navigation
 
+import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -19,15 +23,22 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
+import cl.duocuc.miregistro.data.remote.aSiniestro
+import cl.duocuc.miregistro.data.repository.LiquidadorRepository
+import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.ui.screens.AdjuntarEvidenciaScreen
+import cl.duocuc.miregistro.ui.screens.CambiarClaveTemporalScreen
 import cl.duocuc.miregistro.ui.screens.ConsultaSiniestroScreen
+import cl.duocuc.miregistro.ui.screens.CrearSiniestroScreen
 import cl.duocuc.miregistro.ui.screens.DetalleSiniestroScreen
 import cl.duocuc.miregistro.ui.screens.EditarPerfilScreen
 import cl.duocuc.miregistro.ui.screens.EditarPerfilStaffScreen
 import cl.duocuc.miregistro.ui.screens.InicioAseguradoScreen
 import cl.duocuc.miregistro.ui.screens.LoginScreen
 import cl.duocuc.miregistro.ui.screens.NuevaContrasenaScreen
+import cl.duocuc.miregistro.ui.screens.PanelAdminScreen
 import cl.duocuc.miregistro.ui.screens.PanelAnalistaScreen
 import cl.duocuc.miregistro.ui.screens.PanelLiquidadorScreen
 import cl.duocuc.miregistro.ui.screens.RecuperarClaveScreen
@@ -60,10 +71,12 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             LoginScreen(
                 onLoginExitoso = { usuario ->
                     bienvenidaMostrada = false
-                    val destino = when (usuario.rolNombre) {
-                        "LIQUIDADOR" -> "panel/${usuario.id}"
-                        "ANALISTA" -> "analista/${usuario.id}"
-                        "ASEGURADO" -> "consulta/${usuario.id}"
+                    val destino = when {
+                        usuario.claveTemporal -> "cambiar_clave_temporal"
+                        usuario.rolNombre == "ADMIN" -> "admin"
+                        usuario.rolNombre == "LIQUIDADOR" -> "panel/${usuario.id}"
+                        usuario.rolNombre == "ANALISTA" -> "analista/${usuario.id}"
+                        usuario.rolNombre == "ASEGURADO" -> "consulta/${usuario.id}"
                         else -> "home_temporal"
                     }
                     navController.navigate(destino) {
@@ -75,11 +88,41 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             )
         }
 
+        composable("cambiar_clave_temporal") {
+            CambiarClaveTemporalScreen(
+                onClaveActualizada = {
+                    val usuario = SesionUsuario.usuarioActual
+                    val destino = when (usuario?.rolNombre) {
+                        "ADMIN" -> "admin"
+                        "LIQUIDADOR" -> "panel/${usuario.id}"
+                        "ANALISTA" -> "analista/${usuario.id}"
+                        "ASEGURADO" -> "consulta/${usuario.id}"
+                        else -> "login"
+                    }
+                    navController.navigate(destino) {
+                        popUpTo("cambiar_clave_temporal") { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable("admin") {
+            PanelAdminScreen(
+                onCerrarSesion = {
+                    bienvenidaMostrada = false
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
         composable("recuperar_clave") {
             RecuperarClaveScreen(
                 onVolver = { navController.popBackStack() },
-                onRecuperarExitoso = { correoValidado ->
-                    navController.navigate("nueva_contrasena/$correoValidado") {
+                onRecuperarExitoso = { resetToken ->
+                    val tokenCodificado = Uri.encode(resetToken)
+                    navController.navigate("nueva_contrasena/$tokenCodificado") {
                         popUpTo("recuperar_clave") { inclusive = true }
                     }
                 }
@@ -87,15 +130,15 @@ fun AppNavigation(modifier: Modifier = Modifier) {
         }
 
         composable(
-            route = "nueva_contrasena/{correo}",
-            arguments = listOf(navArgument("correo") { type = NavType.StringType })
+            route = "nueva_contrasena/{resetToken}",
+            arguments = listOf(navArgument("resetToken") { type = NavType.StringType })
         ) { entry ->
-            val correo = entry.arguments?.getString("correo") ?: ""
+            val resetToken = Uri.decode(entry.arguments?.getString("resetToken") ?: "")
             NuevaContrasenaScreen(
-                correo = correo,
+                resetToken = resetToken,
                 onContrasenaActualizada = {
                     navController.navigate("login") {
-                        popUpTo("nueva_contrasena/$correo") { inclusive = true }
+                        popUpTo(0) { inclusive = true }
                     }
                 }
             )
@@ -177,6 +220,11 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                         launchSingleTop = true
                     }
                 },
+                onCrearSiniestro = {
+                    navController.navigate("crear_siniestro/$idUsuario") {
+                        launchSingleTop = true
+                    }
+                },
                 onEditarPerfil = {
                     navController.navigate("editar_perfil/$idUsuario") {
                         launchSingleTop = true
@@ -186,6 +234,22 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                     bienvenidaMostrada = false
                     navController.navigate("login") {
                         popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(
+            route = "crear_siniestro/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType })
+        ) { entry ->
+            val idUsuario = entry.arguments?.getLong("id") ?: 0L
+            CrearSiniestroScreen(
+                idUsuario = idUsuario,
+                onVolver = { navController.popBackStack() },
+                onSiniestroCreado = { numero ->
+                    navController.navigate("estado/$numero/$idUsuario") {
+                        popUpTo("crear_siniestro/$idUsuario") { inclusive = true }
                     }
                 }
             )
@@ -225,6 +289,11 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             val id = entry.arguments?.getLong("id") ?: 0L
             InicioAseguradoScreen(
                 idUsuario = id,
+                onCrearSiniestro = {
+                    navController.navigate("crear_siniestro/$id") {
+                        launchSingleTop = true
+                    }
+                },
                 onConsultarSiniestro = {
                     navController.navigate("consulta/$id") {
                         launchSingleTop = true
@@ -260,31 +329,65 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             val numeroIngresado = entry.arguments?.getString("numero") ?: ""
             val idUsuario = entry.arguments?.getLong("id") ?: 0L
             val contexto = LocalContext.current
-            val db = UsuarioDbHelper(contexto)
+            val token = remember {
+                SesionPreferencias(contexto).leerToken().ifBlank { SesionUsuario.token }
+            }
+            val repository = remember { LiquidadorRepository() }
 
-            val siniestroReal = db.buscarSiniestroSeguro(numeroIngresado, idUsuario)
+            var cargando by remember { mutableStateOf(true) }
+            var detalleReal by remember { mutableStateOf<DetalleSiniestro?>(null) }
 
-            if (siniestroReal != null) {
-                if (siniestroReal.etapaNombre.equals("Cerrado", ignoreCase = true)) {
-                    SiniestroCerradoScreen(
-                        siniestro = siniestroReal,
-                        onVolver = { navController.popBackStack() }
-                    )
-                } else {
-                    DetalleSiniestroScreen(
-                        siniestro = siniestroReal,
-                        onVolver = { navController.popBackStack() },
-                        onAdjuntarEvidencia = {
-                            navController.navigate("evidencia/${siniestroReal.numero}")
+            LaunchedEffect(numeroIngresado, idUsuario, token) {
+                cargando = true
+                runCatching { repository.detalleSiniestroAsegurado(token, numeroIngresado) }
+                    .onSuccess { det ->
+                        detalleReal = if (det.idAsegurado == 0L || det.idAsegurado == idUsuario) {
+                            det
+                        } else {
+                            null
                         }
-                    )
+                    }
+                    .onFailure {
+                        detalleReal = null
+                    }
+                cargando = false
+            }
+
+            val siniestroReal = remember(detalleReal) { detalleReal?.aSiniestro() }
+
+            when {
+                cargando -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
                 }
-            } else {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Siniestro no encontrado o acceso denegado", fontWeight = FontWeight.Bold)
-                        TextButton(onClick = { navController.popBackStack() }) {
-                            Text("Volver al buscador")
+                siniestroReal != null -> {
+                    if (
+                        siniestroReal.etapaNombre.equals("Cerrado", ignoreCase = true) ||
+                        siniestroReal.etapaNombre.equals("Rechazado", ignoreCase = true)
+                    ) {
+                        SiniestroCerradoScreen(
+                            siniestro = siniestroReal,
+                            onVolver = { navController.popBackStack() }
+                        )
+                    } else {
+                        DetalleSiniestroScreen(
+                            siniestro = siniestroReal,
+                            documentos = detalleReal?.documentos.orEmpty(),
+                            onVolver = { navController.popBackStack() },
+                            onAdjuntarEvidencia = {
+                                navController.navigate("evidencia/${siniestroReal.numero}")
+                            }
+                        )
+                    }
+                }
+                else -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Siniestro no encontrado o acceso denegado", fontWeight = FontWeight.Bold)
+                            TextButton(onClick = { navController.popBackStack() }) {
+                                Text("Volver al buscador")
+                            }
                         }
                     }
                 }

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.duocuc.miregistro.R
 import cl.duocuc.miregistro.data.AuthRepository
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.model.LoginUiState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +62,8 @@ class LoginViewModel(
             runCatching {
                 repository.login(estado.correo, estado.contrasena)
             }.onSuccess { (token, usuario) ->
+                SesionUsuario.usuarioActual = usuario
+                SesionUsuario.token = token
                 onGuardarSesion(usuario.id, usuario.rolId, token)
                 _uiState.update { it.copy(cargando = false, usuario = usuario) }
             }.onFailure { error ->

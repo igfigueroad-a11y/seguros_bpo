@@ -56,4 +56,21 @@ interface LiquidadorApi {
         @Path("numero") numero: String,
         @Path("idDocumento") idDocumento: Long
     ): SiniestroDetalleResponse
+
+    @POST("liquidador/consultas/asegurado/siniestros")
+    suspend fun crearAsegurado(
+        @Header("Authorization") authorization: String,
+        @Body datos: CrearSiniestroAseguradoRequest
+    ): SiniestroDetalleResponse
+
+    @GET("liquidador/consultas/asegurado/siniestros")
+    suspend fun listarAsegurado(
+        @Header("Authorization") authorization: String
+    ): List<SiniestroResumenResponse>
+
+    @GET("liquidador/consultas/asegurado/siniestros/{numero}")
+    suspend fun detalleAsegurado(
+        @Header("Authorization") authorization: String,
+        @Path("numero") numero: String
+    ): SiniestroDetalleResponse
 }

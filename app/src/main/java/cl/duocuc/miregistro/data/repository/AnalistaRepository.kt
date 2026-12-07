@@ -1,93 +1,254 @@
 package cl.duocuc.miregistro.data.repository
 
 import android.content.Context
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.data.SiniestroAdmin
 import cl.duocuc.miregistro.data.SolicitudCambioEstado
 import cl.duocuc.miregistro.data.SolicitudRegistro
-import cl.duocuc.miregistro.data.UsuarioDbHelper
 import cl.duocuc.miregistro.data.remote.AnalistaApi
+import cl.duocuc.miregistro.data.remote.LiquidadorApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
+import cl.duocuc.miregistro.data.remote.aDetalleSiniestro
 import cl.duocuc.miregistro.data.remote.dto.AsignarLiquidadorRequestDto
+import cl.duocuc.miregistro.data.remote.dto.AutorizarAseguradoRequestDto
+import cl.duocuc.miregistro.data.remote.dto.ConfirmarSiniestroRequestDto
 import cl.duocuc.miregistro.data.remote.dto.LiquidadorResumenDto
 import cl.duocuc.miregistro.data.remote.dto.SiniestroAnalistaDto
+import cl.duocuc.miregistro.data.remote.dto.UsuarioRemotoDto
+import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.Usuario
+import org.json.JSONObject
+import retrofit2.HttpException
 
- class AnalistaRepository(
+class AnalistaRepository(
     context: Context,
     private val api: AnalistaApi = RetrofitClient.analistaApi,
-    private val usarBackend: Boolean = false,
-    private val tokenProvider: () -> String? = { null }
+    private val liquidadorApi: LiquidadorApi = RetrofitClient.liquidadorApi,
+    private val tokenProvider: () -> String? = {
+        SesionPreferencias(context).leerToken().ifBlank { SesionUsuario.token }
+    }
 ) {
-    private val db = UsuarioDbHelper(context)
 
     suspend fun obtenerSiniestros(estadoFiltro: String = "TODOS"): List<SiniestroAdmin> {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = api.listarSiniestros(RetrofitClient.bearer(token), estadoFiltro)
-                if (res.isSuccessful) {
-                    return res.body().orEmpty().map { it.aSiniestroAdmin() }
-                }
-            }
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return emptyList()
+        val res = runCatching {
+            api.listarSiniestros(RetrofitClient.bearer(token), estadoFiltro)
+        }.getOrNull() ?: return emptyList()
+        return if (res.isSuccessful) {
+            res.body().orEmpty().map { it.aSiniestroAdmin() }
+        } else {
+            emptyList()
         }
-        return db.todosLosSiniestrosAdmin()
     }
 
     suspend fun obtenerLiquidadores(): List<Usuario> {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = api.listarLiquidadores(RetrofitClient.bearer(token))
-                if (res.isSuccessful) {
-                    return res.body().orEmpty().map { it.aUsuarioLiquidador() }
-                }
-            }
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return emptyList()
+        val res = runCatching {
+            api.listarLiquidadores(RetrofitClient.bearer(token))
+        }.getOrNull() ?: return emptyList()
+        return if (res.isSuccessful) {
+            res.body().orEmpty().map { it.aUsuarioLiquidador() }
+        } else {
+            emptyList()
         }
-        return db.listarLiquidadores()
     }
 
     suspend fun obtenerSolicitudesCambioEstado(): List<SolicitudCambioEstado> {
-        return db.listarSolicitudesCambioEstado()
+        return emptyList()
     }
 
     suspend fun obtenerSolicitudesCuenta(): List<SolicitudRegistro> {
-        return db.listarSolicitudesPendientes()
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return emptyList()
+        val res = runCatching {
+            api.listarUsuariosPendientes(RetrofitClient.bearer(token))
+        }.getOrNull() ?: return emptyList()
+        return if (res.isSuccessful) {
+            res.body().orEmpty().map { it.aSolicitudRegistro() }
+        } else {
+            emptyList()
+        }
     }
 
-    suspend fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long): Boolean {
-        if (usarBackend) {
-            val token = tokenProvider()
-            if (!token.isNullOrBlank()) {
-                val res = api.asignarLiquidador(
-                    authorization = RetrofitClient.bearer(token),
-                    numero = numeroSiniestro,
-                    request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
-                )
-                return res.isSuccessful
-            }
-            return false
+    suspend fun obtenerDetalleComentarios(numeroSiniestro: String): DetalleSiniestro? {
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return null
+        return runCatching {
+            liquidadorApi.detalle(
+                authorization = RetrofitClient.bearer(token),
+                numero = numeroSiniestro.trim().uppercase()
+            ).aDetalleSiniestro()
+        }.getOrNull()
+    }
+
+    suspend fun eliminarComentario(numeroSiniestro: String, idDocumento: Long): String? {
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        return try {
+            liquidadorApi.eliminarDocumento(
+                authorization = RetrofitClient.bearer(token),
+                numero = numeroSiniestro.trim().uppercase(),
+                idDocumento = idDocumento
+            )
+            null
+        } catch (e: HttpException) {
+            extraerMensajeError(
+                raw = e.response()?.errorBody()?.string(),
+                fallback = "No se pudo eliminar el comentario (${e.code()})"
+            )
+        } catch (e: Exception) {
+            e.message ?: "No se pudo conectar para eliminar el comentario"
         }
-        return db.asignarLiquidador(numeroSiniestro, idLiquidador)
+    }
+
+    suspend fun asignarLiquidador(
+        numeroSiniestro: String,
+        idLiquidador: Long,
+        observacion: String = ""
+    ): Boolean {
+        return confirmarYAsignarLiquidador(
+            numeroSiniestro = numeroSiniestro,
+            idLiquidador = idLiquidador,
+            observacion = observacion
+        ) == null
+    }
+
+    suspend fun confirmarYAsignarLiquidador(
+        numeroSiniestro: String,
+        idLiquidador: Long,
+        estadoActual: String? = null,
+        observacion: String = ""
+    ): String? {
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        val bearer = RetrofitClient.bearer(token)
+        val observacionUnica = observacion.trim().take(180).ifBlank { "Confirmado por analista" }
+
+        return try {
+            val requiereConfirmacion = when {
+                estadoActual != null -> esEstadoPendiente(estadoActual)
+                else -> {
+                    val detalleRes = api.obtenerDetalleSiniestro(bearer, numeroSiniestro)
+                    detalleRes.isSuccessful && esEstadoPendiente(detalleRes.body()?.estado)
+                }
+            }
+
+            if (requiereConfirmacion) {
+                val resConfirmar = api.confirmarSiniestro(
+                    authorization = bearer,
+                    numero = numeroSiniestro,
+                    request = ConfirmarSiniestroRequestDto(
+                        aprobado = true,
+                        observacion = observacionUnica
+                    )
+                )
+                if (!resConfirmar.isSuccessful) {
+                    return extraerMensajeError(
+                        raw = resConfirmar.errorBody()?.string(),
+                        fallback = "No se pudo confirmar el siniestro (${resConfirmar.code()})"
+                    )
+                }
+            }
+
+            val resAsignar = api.asignarLiquidador(
+                authorization = bearer,
+                numero = numeroSiniestro,
+                request = AsignarLiquidadorRequestDto(idLiquidador = idLiquidador)
+            )
+            if (resAsignar.isSuccessful) {
+                null
+            } else {
+                extraerMensajeError(
+                    raw = resAsignar.errorBody()?.string(),
+                    fallback = "No se pudo asignar el liquidador (${resAsignar.code()})"
+                )
+            }
+        } catch (e: Exception) {
+            e.message ?: "No se pudo conectar con analista-service"
+        }
     }
 
     suspend fun aprobarCambioEstado(idAnalista: Long, numeroSiniestro: String): String? {
-        return db.aprobarCambioEstado(idAnalista, numeroSiniestro)
+        return "Endpoint de aprobación de estado no disponible en analista-service"
     }
 
     suspend fun rechazarCambioEstado(idAnalista: Long, numeroSiniestro: String): String? {
-        return db.rechazarCambioEstado(idAnalista, numeroSiniestro)
+        return "Endpoint de rechazo de estado no disponible en analista-service"
     }
 
     suspend fun aprobarSolicitudCuenta(idAnalista: Long, idUsuarioSolicitud: Long): String? {
-        return db.aprobarSolicitudRegistro(idAnalista, idUsuarioSolicitud)
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        return ejecutarAutorizacion(
+            token = token,
+            idUsuario = idUsuarioSolicitud,
+            aprobado = true,
+            observacion = "Aprobado por analista"
+        )
     }
 
     suspend fun desaprobarSolicitudCuenta(idAnalista: Long, idUsuarioSolicitud: Long): String? {
-        return db.desaprobarSolicitudRegistro(idAnalista, idUsuarioSolicitud)
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        return ejecutarAutorizacion(
+            token = token,
+            idUsuario = idUsuarioSolicitud,
+            aprobado = false,
+            observacion = "Rechazado por analista"
+        )
+    }
+
+    private suspend fun ejecutarAutorizacion(
+        token: String,
+        idUsuario: Long,
+        aprobado: Boolean,
+        observacion: String
+    ): String? {
+        return try {
+            val res = api.autorizarUsuario(
+                authorization = RetrofitClient.bearer(token),
+                id = idUsuario,
+                request = AutorizarAseguradoRequestDto(
+                    aprobado = aprobado,
+                    observacion = observacion
+                )
+            )
+            if (res.isSuccessful) {
+                null
+            } else {
+                extraerMensajeError(
+                    raw = res.errorBody()?.string(),
+                    fallback = "Error al autorizar usuario (${res.code()})"
+                )
+            }
+        } catch (e: Exception) {
+            e.message ?: "No se pudo conectar con analista-service"
+        }
+    }
+
+    private fun esEstadoPendiente(estado: String?): Boolean {
+        val limpio = estado?.trim()?.uppercase().orEmpty()
+        return limpio == "PENDIENTE" || limpio == "PENDIENTE DE APROBACIÓN" || limpio == "PENDIENTE DE APROBACION"
+    }
+
+    private fun extraerMensajeError(raw: String?, fallback: String): String {
+        if (raw.isNullOrBlank()) return fallback
+        val jsonMsg = runCatching {
+            val obj = JSONObject(raw)
+            listOf("mensaje", "message", "error", "detail")
+                .firstNotNullOfOrNull { key -> obj.optString(key).takeIf { it.isNotBlank() } }
+        }.getOrNull()
+        return jsonMsg ?: raw.trim().take(180).ifBlank { fallback }
     }
 
     private fun SiniestroAnalistaDto.aSiniestroAdmin(): SiniestroAdmin {
-        val estadoVisible = when (estado?.uppercase()) {
+        val estadoVisible = when (estado?.trim()?.uppercase()) {
+            "PENDIENTE" -> "Pendiente de aprobación"
+            "CONFIRMADO" -> "Confirmado"
+            "RECIBIDO" -> "Recibido"
             "EN_REVISION" -> "En evaluación"
             "DOCUMENTACION_PENDIENTE" -> "Documentación pendiente"
             "EN_LIQUIDACION" -> "En liquidación"
@@ -98,8 +259,8 @@ import cl.duocuc.miregistro.model.Usuario
         return SiniestroAdmin(
             numero = numero,
             tipo = tipo ?: "Siniestro",
-            descripcion = "",
-            fecha = fechaCreacion ?: "",
+            descripcion = descripcion ?: "",
+            fecha = fechaSiniestro ?: fechaCreacion ?: "",
             estado = estadoVisible,
             placa = "",
             prioridad = "Media",
@@ -115,8 +276,18 @@ import cl.duocuc.miregistro.model.Usuario
             nombre = nombre,
             rut = "",
             correo = correo,
-            rolId = 2,
+            rolId = 2L,
             rolNombre = "LIQUIDADOR"
+        )
+    }
+
+    private fun UsuarioRemotoDto.aSolicitudRegistro(): SolicitudRegistro {
+        return SolicitudRegistro(
+            idUsuario = id,
+            nombre = nombre,
+            rut = rut,
+            correo = correo,
+            cantidadSiniestros = 0
         )
     }
 }

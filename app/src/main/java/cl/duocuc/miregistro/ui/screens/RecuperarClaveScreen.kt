@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,18 +20,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import cl.duocuc.miregistro.R
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.AuthRepository
 import cl.duocuc.miregistro.ui.components.BloquePreguntaSeguridad
 import cl.duocuc.miregistro.ui.components.BotonPrincipal
 import cl.duocuc.miregistro.ui.components.CampoTexto
 import cl.duocuc.miregistro.ui.components.EncabezadoEmpresa
 import cl.duocuc.miregistro.ui.theme.Dimens
+import kotlinx.coroutines.launch
 
 @Composable
 fun RecuperarClaveScreen(
@@ -38,8 +41,8 @@ fun RecuperarClaveScreen(
     onRecuperarExitoso: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val dbHelper = remember { UsuarioDbHelper(context) }
+    val scope = rememberCoroutineScope()
+    val authRepository = remember { AuthRepository() }
 
     var correo by remember { mutableStateOf("") }
 
@@ -51,6 +54,7 @@ fun RecuperarClaveScreen(
     var respuesta2 by remember { mutableStateOf("") }
     var respuesta3 by remember { mutableStateOf("") }
 
+    var cargando by remember { mutableStateOf(false) }
     var mensajeError by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -104,7 +108,8 @@ fun RecuperarClaveScreen(
                             mensajeError = null
                         },
                         etiqueta = "Correo electrónico asociado",
-                        icono = R.drawable.ic_correo
+                        icono = R.drawable.ic_correo,
+                        tipoTeclado = KeyboardType.Email
                     )
 
                     BloquePreguntaSeguridad(
@@ -165,6 +170,7 @@ fun RecuperarClaveScreen(
 
                     BotonPrincipal(
                         texto = "Validar respuestas",
+                        habilitado = !cargando,
                         onClick = {
                             when {
                                 correo.isBlank() ->
@@ -174,25 +180,32 @@ fun RecuperarClaveScreen(
                                 respuesta1.isBlank() || respuesta2.isBlank() || respuesta3.isBlank() ->
                                     mensajeError = "Responde las 3 preguntas seleccionadas"
                                 else -> {
-                                    val sonCorrectas = dbHelper.validarRespuestasSeguridad(
-                                        correo = correo,
-                                        preg1 = pregunta1,
-                                        resp1 = respuesta1,
-                                        preg2 = pregunta2,
-                                        resp2 = respuesta2,
-                                        preg3 = pregunta3,
-                                        resp3 = respuesta3
-                                    )
-                                    if (sonCorrectas) {
-                                        mensajeError = null
-                                        onRecuperarExitoso(correo.trim())
-                                    } else {
-                                        mensajeError = "Datos incorrectos. Verifica tu correo, las preguntas elegidas y tus respuestas."
+                                    cargando = true
+                                    mensajeError = null
+                                    scope.launch {
+                                        runCatching {
+                                            authRepository.validarRespuestas(
+                                                correo = correo,
+                                                resp1 = respuesta1,
+                                                resp2 = respuesta2,
+                                                resp3 = respuesta3
+                                            )
+                                        }.onSuccess { resetToken ->
+                                            cargando = false
+                                            onRecuperarExitoso(resetToken)
+                                        }.onFailure { err ->
+                                            cargando = false
+                                            mensajeError = err.message ?: "No se pudo validar tus respuestas"
+                                        }
                                     }
                                 }
                             }
                         }
                     )
+
+                    if (cargando) {
+                        CircularProgressIndicator()
+                    }
 
                     TextButton(onClick = onVolver) {
                         Text(

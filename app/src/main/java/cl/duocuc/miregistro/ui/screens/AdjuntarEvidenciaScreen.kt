@@ -3,11 +3,12 @@ package cl.duocuc.miregistro.ui.screens
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,7 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
@@ -35,11 +36,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import androidx.core.content.FileProvider
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
+import cl.duocuc.miregistro.data.repository.LiquidadorRepository
+import cl.duocuc.miregistro.model.Documento
+import kotlinx.coroutines.launch
+import java.io.File
 
 data class ArchivoSeleccionado(
-    val uri: Uri? = null,
-    val bitmap: Bitmap? = null,
+    val uri: Uri,
     val nombre: String,
     val esImagen: Boolean
 )
@@ -52,43 +58,66 @@ fun AdjuntarEvidenciaScreen(
 ) {
     val context = LocalContext.current
     val contentResolver = context.contentResolver
-    val db = remember { UsuarioDbHelper(context) }
+    val scope = rememberCoroutineScope()
+    val repository = remember { LiquidadorRepository() }
+    val token = remember {
+        SesionPreferencias(context).leerToken().ifBlank { SesionUsuario.token }
+    }
 
     val archivosSeleccionados = remember { mutableStateListOf<ArchivoSeleccionado>() }
+    var documentosPendientes by remember { mutableStateOf<List<Documento>>(emptyList()) }
+    var uriFotoTemporal by remember { mutableStateOf<Uri?>(null) }
+    var nombreFotoTemporal by remember { mutableStateOf("") }
+    var enviando by remember { mutableStateOf(false) }
     var guardadoExitoso by remember { mutableStateOf(false) }
 
-    val declaraPermisoCamara = remember {
-        try {
-            val info = context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.GET_PERMISSIONS
+    LaunchedEffect(numeroSiniestro, token) {
+        if (token.isNotBlank()) {
+            runCatching { repository.detalleSiniestro(token, numeroSiniestro) }
+                .onSuccess { detalle ->
+                    documentosPendientes = detalle.documentos.filter { !it.recibido }
+                }
+        }
+    }
+
+    val camaraAltaResLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { exito ->
+        val uri = uriFotoTemporal
+        if (exito && uri != null) {
+            archivosSeleccionados.add(
+                ArchivoSeleccionado(
+                    uri = uri,
+                    nombre = nombreFotoTemporal.ifBlank { "foto_${System.currentTimeMillis()}.jpg" },
+                    esImagen = true
+                )
             )
-            info.requestedPermissions?.contains(Manifest.permission.CAMERA) == true
-        } catch (_: Exception) {
-            false
         }
     }
 
-    val camaraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
-        if (bitmap != null) {
-            val nombre = "foto_camara_${System.currentTimeMillis()}.jpg"
-            archivosSeleccionados.add(ArchivoSeleccionado(bitmap = bitmap, nombre = nombre, esImagen = true))
-        }
-    }
-
-    fun abrirCamaraSegura() {
+    fun abrirCamaraAltaResolucion() {
         try {
-            camaraLauncher.launch(null)
+            val carpeta = File(context.cacheDir, "camara").apply { mkdirs() }
+            val nombre = "evidencia_${numeroSiniestro}_${System.currentTimeMillis()}.jpg"
+            val archivo = File(carpeta, nombre)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                archivo
+            )
+            uriFotoTemporal = uri
+            nombreFotoTemporal = nombre
+            camaraAltaResLauncher.launch(uri)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(
                 context,
                 "No se encontró una app de cámara disponible en el dispositivo",
                 Toast.LENGTH_LONG
             ).show()
-        } catch (_: SecurityException) {
+        } catch (_: Exception) {
             Toast.makeText(
                 context,
-                "Permiso de cámara denegado por el sistema",
+                "No se pudo iniciar la cámara",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -98,7 +127,7 @@ fun AdjuntarEvidenciaScreen(
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
         if (concedido) {
-            abrirCamaraSegura()
+            abrirCamaraAltaResolucion()
         } else {
             Toast.makeText(
                 context,
@@ -108,12 +137,14 @@ fun AdjuntarEvidenciaScreen(
         }
     }
 
-    val galeriaMultiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val galeriaMultiLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia()
+    ) { uris ->
         uris.forEach { uri ->
             var nombre = "foto_galeria_${System.currentTimeMillis()}.jpg"
             contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (idx != -1) nombre = cursor.getString(idx)
                 }
             }
@@ -121,16 +152,20 @@ fun AdjuntarEvidenciaScreen(
         }
     }
 
-    val docMultiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    val docMultiLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
         uris.forEach { uri ->
             var nombre = "documento_${System.currentTimeMillis()}"
             contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                     if (idx != -1) nombre = cursor.getString(idx)
                 }
             }
-            val esImg = nombre.endsWith(".jpg", true) || nombre.endsWith(".png", true) || nombre.endsWith(".jpeg", true)
+            val esImg = nombre.endsWith(".jpg", true) ||
+                nombre.endsWith(".png", true) ||
+                nombre.endsWith(".jpeg", true)
             archivosSeleccionados.add(ArchivoSeleccionado(uri = uri, nombre = nombre, esImagen = esImg))
         }
     }
@@ -143,13 +178,18 @@ fun AdjuntarEvidenciaScreen(
             TopAppBar(
                 title = { Text("Adjuntar Evidencia", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
                 navigationIcon = {
-                    IconButton(onClick = onVolver) { Icon(Icons.Default.ArrowBack, contentDescription = "Volver") }
+                    IconButton(onClick = onVolver) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+                    }
                 }
             )
         }
     ) { paddingValues ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(paddingValues).padding(24.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -195,18 +235,12 @@ fun AdjuntarEvidenciaScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    if (archivo.bitmap != null) {
-                                        Image(
-                                            bitmap = archivo.bitmap.asImageBitmap(),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(70.dp).clip(RoundedCornerShape(6.dp)),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else if (archivo.uri != null && archivo.esImagen) {
+                                    if (archivo.esImagen) {
                                         val bitmapUri = remember(archivo.uri) {
                                             try {
+                                                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
                                                 contentResolver.openInputStream(archivo.uri)?.use { stream ->
-                                                    BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                                                    BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
                                                 }
                                             } catch (_: Exception) {
                                                 null
@@ -220,7 +254,12 @@ fun AdjuntarEvidenciaScreen(
                                                 contentScale = ContentScale.Crop
                                             )
                                         } else {
-                                            Icon(Icons.Filled.Image, contentDescription = null, tint = colorPrincipal, modifier = Modifier.size(36.dp))
+                                            Icon(
+                                                Icons.Filled.Image,
+                                                contentDescription = null,
+                                                tint = colorPrincipal,
+                                                modifier = Modifier.size(36.dp)
+                                            )
                                         }
                                     } else {
                                         Icon(
@@ -250,19 +289,14 @@ fun AdjuntarEvidenciaScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
-                        if (!declaraPermisoCamara) {
-                            abrirCamaraSegura()
+                        val tienePermiso = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (tienePermiso) {
+                            abrirCamaraAltaResolucion()
                         } else {
-                            val tienePermiso = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-
-                            if (tienePermiso) {
-                                abrirCamaraSegura()
-                            } else {
-                                permisoCamaraLauncher.launch(Manifest.permission.CAMERA)
-                            }
+                            permisoCamaraLauncher.launch(Manifest.permission.CAMERA)
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -270,13 +304,17 @@ fun AdjuntarEvidenciaScreen(
                 ) { Text("Cámara", fontSize = 11.sp) }
 
                 OutlinedButton(
-                    onClick = { galeriaMultiLauncher.launch("image/*") },
+                    onClick = {
+                        galeriaMultiLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) { Text("Galería", fontSize = 11.sp) }
 
                 OutlinedButton(
-                    onClick = { docMultiLauncher.launch("*/*") },
+                    onClick = { docMultiLauncher.launch(arrayOf("*/*")) },
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 4.dp)
                 ) { Text("Archivo", fontSize = 11.sp) }
@@ -285,38 +323,46 @@ fun AdjuntarEvidenciaScreen(
             Spacer(Modifier.weight(1f))
 
             if (guardadoExitoso) {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7)), modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFFDCFCE7)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF15803D))
                         Spacer(Modifier.width(8.dp))
-                        Text("Evidencias enviadas correctamente", color = Color(0xFF15803D), fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Evidencias enviadas correctamente",
+                            color = Color(0xFF15803D),
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             } else {
                 Button(
                     onClick = {
-                        archivosSeleccionados.forEach { archivo ->
-                            when {
-                                archivo.bitmap != null -> db.guardarEvidenciaDesdeBitmap(
-                                    numeroSiniestro = numeroSiniestro,
-                                    nombre = archivo.nombre,
-                                    bitmap = archivo.bitmap
-                                )
-                                archivo.uri != null -> db.guardarEvidenciaDesdeUri(
-                                    numeroSiniestro = numeroSiniestro,
-                                    nombre = archivo.nombre,
-                                    esImagen = archivo.esImagen,
-                                    uriOrigen = archivo.uri
-                                )
+                        enviando = true
+                        scope.launch {
+                            if (token.isNotBlank() && documentosPendientes.isNotEmpty()) {
+                                documentosPendientes.forEach { doc ->
+                                    if (doc.id > 0L) {
+                                        runCatching {
+                                            repository.marcarDocumentoRecibido(token, numeroSiniestro, doc.id)
+                                        }
+                                    }
+                                }
                             }
+                            enviando = false
+                            guardadoExitoso = true
                         }
-                        guardadoExitoso = true
                     },
                     modifier = Modifier.fillMaxWidth().height(50.dp),
-                    enabled = archivosSeleccionados.isNotEmpty(),
+                    enabled = archivosSeleccionados.isNotEmpty() && !enviando,
                     colors = ButtonDefaults.buttonColors(containerColor = colorPrincipal)
                 ) {
-                    Text("Enviar evidencias (${archivosSeleccionados.size})", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (enviando) "Enviando..." else "Enviar evidencias (${archivosSeleccionados.size})",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))

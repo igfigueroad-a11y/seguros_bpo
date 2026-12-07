@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="camara_cache" path="camara/" />
+    <files-path name="evidencias_files" path="evidencias/" />
+</paths>

@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Assignment
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
@@ -53,6 +54,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,9 +74,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import cl.duocuc.miregistro.data.AjustesTema
+import cl.duocuc.miregistro.data.AuthRepository
 import cl.duocuc.miregistro.data.AvatarStore
 import cl.duocuc.miregistro.data.SesionPreferencias
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.SesionUsuario
+import cl.duocuc.miregistro.model.RolUsuario
 import cl.duocuc.miregistro.ui.theme.Dimens
 import cl.duocuc.miregistro.ui.theme.Primario
 import kotlinx.coroutines.launch
@@ -97,6 +101,7 @@ fun ContenedorConMenuLateral(
     onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier,
     onIrInicioAsegurado: () -> Unit = {},
+    onCrearSiniestro: () -> Unit = {},
     onConsultarSiniestro: () -> Unit = {},
     onIrPanelPrincipal: () -> Unit = {},
     onIrSiniestrosAnalista: () -> Unit = {},
@@ -120,67 +125,61 @@ fun ContenedorConMenuLateral(
     val contexto = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val db = remember { UsuarioDbHelper(contexto) }
+    val sesionPrefs = remember { SesionPreferencias(contexto) }
+    val authRepository = remember { AuthRepository() }
     val avatarStore = remember { AvatarStore(contexto) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
 
     var version by remember { mutableIntStateOf(0) }
     var mostrarEditarAvatar by remember { mutableStateOf(false) }
     var mostrarConfirmarSalida by remember { mutableStateOf(false) }
+    var usuario by remember(idUsuario) {
+        mutableStateOf(SesionUsuario.usuarioActual ?: sesionPrefs.leerUsuario())
+    }
+
+    LaunchedEffect(idUsuario) {
+        val token = sesionPrefs.leerToken().ifBlank { SesionUsuario.token }
+        if (token.isNotBlank() && usuario == null) {
+            runCatching { authRepository.obtenerPerfilActual(token) }
+                .onSuccess { cargado ->
+                    usuario = cargado
+                    sesionPrefs.guardarUsuario(cargado, token)
+                }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) version++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                usuario = SesionUsuario.usuarioActual ?: sesionPrefs.leerUsuario() ?: usuario
+                version++
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val usuario = remember(idUsuario, version) { db.buscarPorId(idUsuario) }
     val foto = remember(idUsuario, version) { avatarStore.leerFoto(idUsuario) }
     val indiceColor = remember(idUsuario, version) { avatarStore.leerColor(idUsuario) }
     val colorAvatar = coloresAvatar.getOrElse(indiceColor) { Primario }
 
-    val nombre = usuario?.nombre ?: "Usuario"
+    val nombre = usuario?.nombre?.ifBlank { "Usuario" } ?: "Usuario"
     val correo = usuario?.correo ?: ""
-    val rol = usuario?.rolNombre ?: "ASEGURADO"
+    val rol = usuario?.rolNombre?.takeIf { it.isNotBlank() }
+        ?: RolUsuario.desdeId(sesionPrefs.leerRol())?.name
+        ?: "ASEGURADO"
 
-    // Contadores para Analista
-    val countSinAsignar = remember(idUsuario, version, rol, badgeSinAsignar) {
-        if (rol != "ANALISTA") 0
-        else badgeSinAsignar ?: db.todosLosSiniestrosAdmin().count { it.liquidadorId == null }
-    }
-    val countEstados = remember(idUsuario, version, rol, badgeCambiosEstado) {
-        if (rol != "ANALISTA") 0
-        else badgeCambiosEstado ?: db.listarSolicitudesCambioEstado().size
-    }
-    val countCuentas = remember(idUsuario, version, rol, badgeSolicitudesCuenta) {
-        if (rol != "ANALISTA") 0
-        else badgeSolicitudesCuenta ?: db.listarSolicitudesPendientes().size
-    }
-
-    // Contadores para Liquidador
-    val resumenLiquidador = remember(idUsuario, version, rol) {
-        if (rol != "LIQUIDADOR") null
-        else db.resumenLiquidador(idUsuario)
-    }
-    val countTodosLiq = remember(idUsuario, version, rol, badgeCasosLiquidador, resumenLiquidador) {
-        if (rol != "LIQUIDADOR") 0
-        else badgeCasosLiquidador ?: (resumenLiquidador?.asignados ?: 0)
-    }
-    val countActivosLiq = remember(idUsuario, version, rol, badgeActivosLiquidador) {
-        if (rol != "LIQUIDADOR") 0
-        else badgeActivosLiquidador ?: db.siniestrosDeLiquidador(idUsuario)
-            .count { !it.estado.equals("Cerrado", ignoreCase = true) }
-    }
-    val countPendientesLiq = remember(idUsuario, version, rol, badgePendientesLiquidador, resumenLiquidador) {
-        if (rol != "LIQUIDADOR") 0
-        else badgePendientesLiquidador ?: (resumenLiquidador?.pendientesDocs ?: 0)
-    }
+    val countSinAsignar = badgeSinAsignar ?: 0
+    val countEstados = badgeCambiosEstado ?: 0
+    val countCuentas = badgeSolicitudesCuenta ?: 0
+    val countTodosLiq = badgeCasosLiquidador ?: 0
+    val countActivosLiq = badgeActivosLiquidador ?: 0
+    val countPendientesLiq = badgePendientesLiquidador ?: 0
 
     val opcionesNavegacion = when (rol) {
         "ASEGURADO" -> listOf(
             OpcionMenuLateral("inicio", "Historial de siniestros", Icons.Default.History, onClick = onIrInicioAsegurado),
+            OpcionMenuLateral("crear_siniestro", "Reportar siniestro", Icons.Default.AddCircleOutline, onClick = onCrearSiniestro),
             OpcionMenuLateral("consulta", "Consultar siniestro", Icons.Default.Search, onClick = onConsultarSiniestro),
             OpcionMenuLateral("editar_perfil", "Editar perfil", Icons.Default.Edit, onClick = onEditarPerfil)
         )
@@ -484,7 +483,8 @@ fun ContenedorConMenuLateral(
             confirmButton = {
                 TextButton(onClick = {
                     mostrarConfirmarSalida = false
-                    SesionPreferencias(contexto).borrar()
+                    sesionPrefs.borrar()
+                    SesionUsuario.limpiarSesion()
                     onCerrarSesion()
                 }) { Text("Salir") }
             },

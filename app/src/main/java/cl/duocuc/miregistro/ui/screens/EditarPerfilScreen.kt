@@ -2,6 +2,7 @@ package cl.duocuc.miregistro.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,26 +13,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import cl.duocuc.miregistro.R
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import androidx.compose.ui.unit.sp
+import cl.duocuc.miregistro.data.AuthRepository
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.ui.components.BotonPrincipal
 import cl.duocuc.miregistro.ui.components.CampoContrasena
-import cl.duocuc.miregistro.ui.components.CampoTexto
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
 import cl.duocuc.miregistro.ui.theme.Exito
+import kotlinx.coroutines.launch
 
 @Composable
 fun EditarPerfilScreen(
@@ -42,11 +49,24 @@ fun EditarPerfilScreen(
     onCerrarSesion: () -> Unit
 ) {
     val context = LocalContext.current
-    val dbHelper = remember { UsuarioDbHelper(context) }
-    var usuario by remember(idUsuario) { mutableStateOf(dbHelper.buscarPorId(idUsuario)) }
+    val scope = rememberCoroutineScope()
+    val sesionPrefs = remember { SesionPreferencias(context) }
+    val authRepository = remember { AuthRepository() }
+    val token = remember { sesionPrefs.leerToken().ifBlank { SesionUsuario.token } }
 
-    var nombre by remember(usuario) { mutableStateOf(usuario?.nombre ?: "") }
-    var correo by remember(usuario) { mutableStateOf(usuario?.correo ?: "") }
+    var usuario by remember(idUsuario) {
+        mutableStateOf(SesionUsuario.usuarioActual ?: sesionPrefs.leerUsuario())
+    }
+
+    LaunchedEffect(idUsuario, token) {
+        if (token.isNotBlank()) {
+            runCatching { authRepository.obtenerPerfilActual(token) }
+                .onSuccess { cargado ->
+                    usuario = cargado
+                    sesionPrefs.guardarUsuario(cargado, token)
+                }
+        }
+    }
 
     var claveActual by remember { mutableStateOf("") }
     var claveNueva by remember { mutableStateOf("") }
@@ -55,12 +75,13 @@ fun EditarPerfilScreen(
     var visibleNueva by remember { mutableStateOf(false) }
     var visibleConfirmar by remember { mutableStateOf(false) }
 
+    var cargando by remember { mutableStateOf(false) }
     var mensajeError by remember { mutableStateOf<String?>(null) }
     var mensajeExito by remember { mutableStateOf<String?>(null) }
 
     ContenedorConMenuLateral(
         idUsuario = idUsuario,
-        titulo = "Editar perfil",
+        titulo = "Mi perfil",
         rutaActual = "editar_perfil",
         onIrInicioAsegurado = onVerMisSiniestros,
         onConsultarSiniestro = onConsultarSiniestro,
@@ -84,40 +105,51 @@ fun EditarPerfilScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Datos de la cuenta",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        ) {
+                            Text(
+                                text = usuario?.rolNombre ?: "ASEGURADO",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
                     Text(
-                        text = "Datos personales",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "Nombre: ${usuario?.nombre ?: "-"}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
-
-                    CampoTexto(
-                        valor = nombre,
-                        onValorCambia = {
-                            nombre = it
-                            mensajeError = null
-                            mensajeExito = null
-                        },
-                        etiqueta = "Nombre completo",
-                        icono = R.drawable.ic_persona
+                    Text(
+                        text = "RUT: ${usuario?.rut ?: "-"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    CampoTexto(
-                        valor = correo,
-                        onValorCambia = {
-                            correo = it
-                            mensajeError = null
-                            mensajeExito = null
-                        },
-                        etiqueta = "Correo electrónico",
-                        icono = R.drawable.ic_correo,
-                        tipoTeclado = KeyboardType.Email
+                    Text(
+                        text = "Correo: ${usuario?.correo ?: "-"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
                     Text(
-                        text = "Cambiar contraseña (opcional)",
+                        text = "Cambiar contraseña",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -179,56 +211,52 @@ fun EditarPerfilScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     BotonPrincipal(
-                        texto = "Guardar cambios",
+                        texto = "Actualizar contraseña",
+                        habilitado = !cargando,
                         onClick = {
-                            if (nombre.isBlank() || correo.isBlank()) {
-                                mensajeError = "El nombre y el correo no pueden quedar vacíos"
+                            if (claveActual.isBlank()) {
+                                mensajeError = "Ingresa tu contraseña actual"
                                 return@BotonPrincipal
                             }
 
-                            val perfilActualizado = dbHelper.actualizarPerfil(idUsuario, nombre, correo)
-                            if (!perfilActualizado) {
-                                mensajeError = "Ese correo ya está registrado por otro usuario"
+                            if (claveNueva != claveConfirmar) {
+                                mensajeError = "Las contraseñas nuevas no coinciden"
                                 return@BotonPrincipal
                             }
 
-                            if (claveActual.isNotBlank() || claveNueva.isNotBlank() || claveConfirmar.isNotBlank()) {
-                                if (claveActual.isBlank()) {
-                                    mensajeError = "Ingresa tu contraseña actual"
-                                    return@BotonPrincipal
-                                }
+                            val esValida = claveNueva.length >= 8 &&
+                                claveNueva.any { it.isUpperCase() } &&
+                                claveNueva.any { it.isDigit() } &&
+                                claveNueva.any { !it.isLetterOrDigit() }
 
-                                if (claveNueva != claveConfirmar) {
-                                    mensajeError = "Las contraseñas nuevas no coinciden"
-                                    return@BotonPrincipal
-                                }
-
-                                val esValida = claveNueva.length >= 8 &&
-                                        claveNueva.any { it.isUpperCase() } &&
-                                        claveNueva.any { it.isDigit() } &&
-                                        claveNueva.any { !it.isLetterOrDigit() }
-
-                                if (!esValida) {
-                                    mensajeError = "La nueva contraseña debe tener 8 caracteres, 1 mayúscula, 1 número y 1 símbolo"
-                                    return@BotonPrincipal
-                                }
-
-                                val claveCambiada = dbHelper.cambiarClave(idUsuario, claveActual, claveNueva)
-                                if (!claveCambiada) {
-                                    mensajeError = "La contraseña actual es incorrecta"
-                                    return@BotonPrincipal
-                                }
-                                claveActual = ""
-                                claveNueva = ""
-                                claveConfirmar = ""
+                            if (!esValida) {
+                                mensajeError = "La nueva contraseña debe tener 8 caracteres, 1 mayúscula, 1 número y 1 símbolo"
+                                return@BotonPrincipal
                             }
 
-                            usuario = dbHelper.buscarPorId(idUsuario)
-                            mensajeError = null
-                            mensajeExito = "Perfil actualizado correctamente"
+                            cargando = true
+                            scope.launch {
+                                runCatching {
+                                    authRepository.cambiarContrasena(token, claveActual, claveNueva)
+                                }.onSuccess { msg ->
+                                    cargando = false
+                                    claveActual = ""
+                                    claveNueva = ""
+                                    claveConfirmar = ""
+                                    mensajeError = null
+                                    mensajeExito = msg.ifBlank { "Contraseña actualizada correctamente" }
+                                }.onFailure { err ->
+                                    cargando = false
+                                    mensajeError = err.message ?: "No se pudo actualizar la contraseña"
+                                }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+
+                    if (cargando) {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                    }
                 }
             }
         }

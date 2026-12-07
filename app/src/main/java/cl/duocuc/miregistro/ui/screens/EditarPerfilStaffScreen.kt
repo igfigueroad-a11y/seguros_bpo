@@ -1,6 +1,5 @@
 package cl.duocuc.miregistro.ui.screens
 
-import android.util.Patterns
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,27 +24,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import cl.duocuc.miregistro.R
-import cl.duocuc.miregistro.data.UsuarioDbHelper
+import cl.duocuc.miregistro.data.AuthRepository
+import cl.duocuc.miregistro.data.SesionPreferencias
+import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.ui.components.BotonPrincipal
 import cl.duocuc.miregistro.ui.components.CampoContrasena
-import cl.duocuc.miregistro.ui.components.CampoTexto
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
 import cl.duocuc.miregistro.ui.theme.Dimens
+import kotlinx.coroutines.launch
 
 private fun esClaveStaffValida(password: String): Boolean =
     password.length >= 8 &&
-            password.any { it.isUpperCase() } &&
-            password.any { it.isDigit() } &&
-            password.any { !it.isLetterOrDigit() }
+        password.any { it.isUpperCase() } &&
+        password.any { it.isDigit() } &&
+        password.any { !it.isLetterOrDigit() }
 
 @Composable
 fun EditarPerfilStaffScreen(
@@ -53,12 +54,14 @@ fun EditarPerfilStaffScreen(
     onCerrarSesion: () -> Unit
 ) {
     val context = LocalContext.current
-    val db = remember { UsuarioDbHelper(context) }
-    val usuario = remember(idUsuario) { db.buscarPorId(idUsuario) }
+    val scope = rememberCoroutineScope()
+    val sesionPrefs = remember { SesionPreferencias(context) }
+    val authRepository = remember { AuthRepository() }
+    val token = remember { sesionPrefs.leerToken().ifBlank { SesionUsuario.token } }
 
-    var nombre by remember { mutableStateOf("") }
-    var correo by remember { mutableStateOf("") }
-    var errorDatos by remember { mutableStateOf<String?>(null) }
+    var usuario by remember(idUsuario) {
+        mutableStateOf(SesionUsuario.usuarioActual ?: sesionPrefs.leerUsuario())
+    }
 
     var claveActual by remember { mutableStateOf("") }
     var claveNueva by remember { mutableStateOf("") }
@@ -66,18 +69,22 @@ fun EditarPerfilStaffScreen(
     var visibleActual by remember { mutableStateOf(false) }
     var visibleNueva by remember { mutableStateOf(false) }
     var visibleConfirmar by remember { mutableStateOf(false) }
+    var cargando by remember { mutableStateOf(false) }
     var errorClave by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(usuario) {
-        usuario?.let {
-            nombre = it.nombre
-            correo = it.correo
+    LaunchedEffect(idUsuario, token) {
+        if (token.isNotBlank()) {
+            runCatching { authRepository.obtenerPerfilActual(token) }
+                .onSuccess { cargado ->
+                    usuario = cargado
+                    sesionPrefs.guardarUsuario(cargado, token)
+                }
         }
     }
 
     ContenedorConMenuLateral(
         idUsuario = idUsuario,
-        titulo = "Editar perfil",
+        titulo = "Mi perfil",
         rutaActual = "editar_perfil_staff",
         onIrPanelPrincipal = onVolver,
         onCerrarSesion = onCerrarSesion
@@ -126,61 +133,19 @@ fun EditarPerfilStaffScreen(
                     }
 
                     Text(
+                        text = "Nombre: ${usuario?.nombre ?: "-"}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
                         text = "RUT: ${usuario?.rut ?: "-"}",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-
-                    HorizontalDivider()
-
-                    CampoTexto(
-                        valor = nombre,
-                        onValorCambia = {
-                            nombre = it
-                            errorDatos = null
-                        },
-                        etiqueta = "Nombre completo",
-                        icono = R.drawable.ic_persona
-                    )
-
-                    CampoTexto(
-                        valor = correo,
-                        onValorCambia = {
-                            correo = it
-                            errorDatos = null
-                        },
-                        etiqueta = "Correo electrónico",
-                        icono = R.drawable.ic_correo,
-                        tipoTeclado = KeyboardType.Email
-                    )
-
-                    errorDatos?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-
-                    BotonPrincipal(
-                        texto = "Guardar datos",
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            when {
-                                nombre.isBlank() || correo.isBlank() ->
-                                    errorDatos = "El nombre y el correo son obligatorios"
-                                !Patterns.EMAIL_ADDRESS.matcher(correo.trim()).matches() ->
-                                    errorDatos = "Ingresa un correo electrónico válido"
-                                else -> {
-                                    val ok = db.actualizarPerfil(idUsuario, nombre, correo)
-                                    if (ok) {
-                                        Toast.makeText(context, "Perfil actualizado", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        errorDatos = "Ese correo ya está en uso por otra cuenta"
-                                    }
-                                }
-                            }
-                        }
+                    Text(
+                        text = "Correo: ${usuario?.correo ?: "-"}",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -201,6 +166,8 @@ fun EditarPerfilStaffScreen(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+
+                    HorizontalDivider()
 
                     CampoContrasena(
                         valor = claveActual,
@@ -245,6 +212,7 @@ fun EditarPerfilStaffScreen(
 
                     BotonPrincipal(
                         texto = "Actualizar contraseña",
+                        habilitado = !cargando,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
                             when {
@@ -255,19 +223,33 @@ fun EditarPerfilStaffScreen(
                                 !esClaveStaffValida(claveNueva) ->
                                     errorClave = "Debe tener al menos 8 caracteres, 1 mayúscula, 1 número y 1 carácter especial"
                                 else -> {
-                                    val ok = db.cambiarClave(idUsuario, claveActual, claveNueva)
-                                    if (ok) {
-                                        claveActual = ""
-                                        claveNueva = ""
-                                        claveConfirmar = ""
-                                        Toast.makeText(context, "Contraseña actualizada", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        errorClave = "La contraseña actual es incorrecta"
+                                    cargando = true
+                                    scope.launch {
+                                        runCatching {
+                                            authRepository.cambiarContrasena(token, claveActual, claveNueva)
+                                        }.onSuccess { msg ->
+                                            cargando = false
+                                            claveActual = ""
+                                            claveNueva = ""
+                                            claveConfirmar = ""
+                                            Toast.makeText(
+                                                context,
+                                                msg.ifBlank { "Contraseña actualizada" },
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }.onFailure { err ->
+                                            cargando = false
+                                            errorClave = err.message ?: "No se pudo actualizar la contraseña"
+                                        }
                                     }
                                 }
                             }
                         }
                     )
+
+                    if (cargando) {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
+                    }
                 }
             }
 

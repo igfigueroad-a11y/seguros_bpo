@@ -6,6 +6,30 @@ data class AsignarLiquidadorRequestDto(
     @SerializedName("idLiquidador") val idLiquidador: Long
 )
 
+data class UsuarioRemotoDto(
+    @SerializedName("id") val id: Long,
+    @SerializedName("nombre") val nombre: String,
+    @SerializedName("rut") val rut: String,
+    @SerializedName("correo") val correo: String,
+    @SerializedName("rol") val rol: String,
+    @SerializedName("estado") val estado: String?
+)
+
+data class AutorizarAseguradoRequestDto(
+    @SerializedName("aprobado") val aprobado: Boolean,
+    @SerializedName("observacion") val observacion: String? = null
+)
+
+data class AutorizarAseguradoResponseDto(
+    @SerializedName("idUsuario") val idUsuario: Long,
+    @SerializedName("nombre") val nombre: String,
+    @SerializedName("rut") val rut: String,
+    @SerializedName("correo") val correo: String,
+    @SerializedName("rol") val rol: String,
+    @SerializedName("estado") val estado: String,
+    @SerializedName("mensaje") val mensaje: String
+)
+
 data class SiniestroAnalistaDto(
     @SerializedName("numero") val numero: String,
     @SerializedName("idAsegurado") val idAsegurado: Long?,
@@ -13,7 +37,9 @@ data class SiniestroAnalistaDto(
     @SerializedName("idLiquidador") val idLiquidador: Long?,
     @SerializedName("nombreLiquidador") val nombreLiquidador: String?,
     @SerializedName("tipo") val tipo: String?,
+    @SerializedName("descripcion") val descripcion: String?,
     @SerializedName("estado") val estado: String?,
+    @SerializedName("fechaSiniestro") val fechaSiniestro: String?,
     @SerializedName("fechaCreacion") val fechaCreacion: String?,
     @SerializedName("documentosPendientes") val documentosPendientes: Int?
 )
@@ -42,6 +68,7 @@ data class PanelAnalistaResponseDto(
 data class DocumentoRemotoDto(
     @SerializedName("id") val id: Long?,
     @SerializedName("nombre") val nombre: String?,
+    @SerializedName("descripcion") val descripcion: String?,
     @SerializedName("mensaje") val mensaje: String?,
     @SerializedName("recibido") val recibido: Boolean?,
     @SerializedName("fechaSolicitud") val fechaSolicitud: String?
@@ -54,6 +81,7 @@ data class SiniestroDetalleRemotoDto(
     @SerializedName("tipo") val tipo: String?,
     @SerializedName("descripcion") val descripcion: String?,
     @SerializedName("estado") val estado: String?,
+    @SerializedName("fechaSiniestro") val fechaSiniestro: String?,
     @SerializedName("fechaCreacion") val fechaCreacion: String?,
     @SerializedName("documentos") val documentos: List<DocumentoRemotoDto>?
 )

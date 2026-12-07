@@ -61,7 +61,9 @@ fun RegistroScreen(
     var rut by remember { mutableStateOf("") }
     var correo by remember { mutableStateOf("") }
     var contrasena by remember { mutableStateOf("") }
+    var confirmarContrasena by remember { mutableStateOf("") }
     var contrasenaVisible by remember { mutableStateOf(false) }
+    var confirmarContrasenaVisible by remember { mutableStateOf(false) }
 
     var mostrarPreguntas by remember { mutableStateOf(false) }
     var pregunta1 by remember { mutableStateOf("") }
@@ -156,6 +158,14 @@ fun RegistroScreen(
                         onAlternarVisible = { contrasenaVisible = !contrasenaVisible }
                     )
 
+                    CampoContrasena(
+                        valor = confirmarContrasena,
+                        onValorCambia = { confirmarContrasena = it },
+                        etiqueta = "Confirmar contraseña",
+                        visible = confirmarContrasenaVisible,
+                        onAlternarVisible = { confirmarContrasenaVisible = !confirmarContrasenaVisible }
+                    )
+
                     Spacer(modifier = Modifier.height(8.dp))
 
                     OutlinedButton(
@@ -235,6 +245,7 @@ fun RegistroScreen(
                                 rut = rut,
                                 correo = correo,
                                 contrasena = contrasena,
+                                confirmarContrasena = confirmarContrasena,
                                 preg1 = pregunta1,
                                 resp1 = respuesta1,
                                 preg2 = pregunta2,
