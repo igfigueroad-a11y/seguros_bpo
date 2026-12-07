@@ -7,6 +7,7 @@ import cl.duocuc.miregistro.data.SiniestroAdmin
 import cl.duocuc.miregistro.data.SolicitudCambioEstado
 import cl.duocuc.miregistro.data.SolicitudRegistro
 import cl.duocuc.miregistro.data.repository.AnalistaRepository
+import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.Usuario
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +38,8 @@ data class PanelAnalistaUiState(
     val liquidadores: List<Usuario> = emptyList(),
     val solicitudesPendientes: List<SolicitudRegistro> = emptyList(),
     val solicitudesEstado: List<SolicitudCambioEstado> = emptyList(),
+    val detalleComentarios: DetalleSiniestro? = null,
+    val cargandoComentarios: Boolean = false,
     val eventoToast: String? = null
 ) {
     val sinAsignarCount: Int
@@ -51,10 +54,13 @@ data class PanelAnalistaUiState(
         get() = solicitudesPendientes.size + solicitudesEstado.size
 
     val siniestrosFiltrados: List<SiniestroAdmin>
-        get() = when (filtroSiniestro) {
-            FiltroSiniestroAnalista.TODOS -> todosSiniestros
-            FiltroSiniestroAnalista.SIN_ASIGNAR -> todosSiniestros.filter { it.liquidadorId == null }
-            FiltroSiniestroAnalista.ASIGNADOS -> todosSiniestros.filter { it.liquidadorId != null }
+        get() {
+            val base = when (filtroSiniestro) {
+                FiltroSiniestroAnalista.TODOS -> todosSiniestros
+                FiltroSiniestroAnalista.SIN_ASIGNAR -> todosSiniestros.filter { it.liquidadorId == null }
+                FiltroSiniestroAnalista.ASIGNADOS -> todosSiniestros.filter { it.liquidadorId != null }
+            }
+            return base.sortedBy { it.liquidadorId != null }
         }
 }
 
@@ -111,7 +117,48 @@ class PanelAnalistaViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(eventoToast = null) }
     }
 
-    fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long) {
+    fun abrirComentarios(numeroSiniestro: String) {
+        _ui.update { it.copy(cargandoComentarios = true, detalleComentarios = null) }
+        viewModelScope.launch {
+            val detalle = withContext(Dispatchers.IO) {
+                repository.obtenerDetalleComentarios(numeroSiniestro)
+            }
+            _ui.update {
+                it.copy(
+                    cargandoComentarios = false,
+                    detalleComentarios = detalle,
+                    eventoToast = if (detalle == null) "No se pudieron cargar los comentarios" else it.eventoToast
+                )
+            }
+        }
+    }
+
+    fun cerrarComentarios() {
+        _ui.update { it.copy(detalleComentarios = null, cargandoComentarios = false) }
+    }
+
+    fun eliminarComentario(numeroSiniestro: String, idDocumento: Long) {
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                repository.eliminarComentario(numeroSiniestro, idDocumento)
+            }
+            if (error == null) {
+                val actualizado = withContext(Dispatchers.IO) {
+                    repository.obtenerDetalleComentarios(numeroSiniestro)
+                }
+                _ui.update {
+                    it.copy(
+                        detalleComentarios = actualizado,
+                        eventoToast = "Comentario eliminado correctamente"
+                    )
+                }
+            } else {
+                _ui.update { it.copy(eventoToast = error) }
+            }
+        }
+    }
+
+    fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long, observacion: String = "") {
         val estadoActual = _ui.value.todosSiniestros
             .find { it.numero == numeroSiniestro }
             ?.estado
@@ -121,7 +168,8 @@ class PanelAnalistaViewModel(app: Application) : AndroidViewModel(app) {
                 repository.confirmarYAsignarLiquidador(
                     numeroSiniestro = numeroSiniestro,
                     idLiquidador = idLiquidador,
-                    estadoActual = estadoActual
+                    estadoActual = estadoActual,
+                    observacion = observacion
                 )
             }
             if (error == null) {

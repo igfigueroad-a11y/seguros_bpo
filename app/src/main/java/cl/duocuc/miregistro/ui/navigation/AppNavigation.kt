@@ -27,7 +27,7 @@ import cl.duocuc.miregistro.data.SesionPreferencias
 import cl.duocuc.miregistro.data.SesionUsuario
 import cl.duocuc.miregistro.data.remote.aSiniestro
 import cl.duocuc.miregistro.data.repository.LiquidadorRepository
-import cl.duocuc.miregistro.model.Siniestro
+import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.ui.screens.AdjuntarEvidenciaScreen
 import cl.duocuc.miregistro.ui.screens.CambiarClaveTemporalScreen
 import cl.duocuc.miregistro.ui.screens.ConsultaSiniestroScreen
@@ -335,23 +335,25 @@ fun AppNavigation(modifier: Modifier = Modifier) {
             val repository = remember { LiquidadorRepository() }
 
             var cargando by remember { mutableStateOf(true) }
-            var siniestroReal by remember { mutableStateOf<Siniestro?>(null) }
+            var detalleReal by remember { mutableStateOf<DetalleSiniestro?>(null) }
 
             LaunchedEffect(numeroIngresado, idUsuario, token) {
                 cargando = true
                 runCatching { repository.detalleSiniestroAsegurado(token, numeroIngresado) }
                     .onSuccess { det ->
-                        siniestroReal = if (det.idAsegurado == 0L || det.idAsegurado == idUsuario) {
-                            det.aSiniestro()
+                        detalleReal = if (det.idAsegurado == 0L || det.idAsegurado == idUsuario) {
+                            det
                         } else {
                             null
                         }
                     }
                     .onFailure {
-                        siniestroReal = null
+                        detalleReal = null
                     }
                 cargando = false
             }
+
+            val siniestroReal = remember(detalleReal) { detalleReal?.aSiniestro() }
 
             when {
                 cargando -> {
@@ -360,21 +362,21 @@ fun AppNavigation(modifier: Modifier = Modifier) {
                     }
                 }
                 siniestroReal != null -> {
-                    val siniestro = siniestroReal!!
                     if (
-                        siniestro.etapaNombre.equals("Cerrado", ignoreCase = true) ||
-                        siniestro.etapaNombre.equals("Rechazado", ignoreCase = true)
+                        siniestroReal.etapaNombre.equals("Cerrado", ignoreCase = true) ||
+                        siniestroReal.etapaNombre.equals("Rechazado", ignoreCase = true)
                     ) {
                         SiniestroCerradoScreen(
-                            siniestro = siniestro,
+                            siniestro = siniestroReal,
                             onVolver = { navController.popBackStack() }
                         )
                     } else {
                         DetalleSiniestroScreen(
-                            siniestro = siniestro,
+                            siniestro = siniestroReal,
+                            documentos = detalleReal?.documentos.orEmpty(),
                             onVolver = { navController.popBackStack() },
                             onAdjuntarEvidencia = {
-                                navController.navigate("evidencia/${siniestro.numero}")
+                                navController.navigate("evidencia/${siniestroReal.numero}")
                             }
                         )
                     }

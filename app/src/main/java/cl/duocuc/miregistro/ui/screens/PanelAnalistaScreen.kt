@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.AssignmentInd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.HowToReg
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsNone
@@ -50,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
@@ -76,6 +80,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import cl.duocuc.miregistro.data.SiniestroAdmin
 import cl.duocuc.miregistro.data.SolicitudCambioEstado
 import cl.duocuc.miregistro.data.SolicitudRegistro
+import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.Usuario
 import cl.duocuc.miregistro.ui.components.ContenedorConMenuLateral
 import cl.duocuc.miregistro.ui.theme.Exito
@@ -95,6 +100,7 @@ fun PanelAnalistaScreen(
     val ui by viewModel.ui.collectAsState()
 
     var siniestroAAsignar by remember { mutableStateOf<SiniestroAdmin?>(null) }
+    var numeroSiniestroComentarios by remember { mutableStateOf<String?>(null) }
     var mostrarAvisos by remember { mutableStateOf(false) }
 
     LaunchedEffect(idAnalista) {
@@ -196,7 +202,7 @@ fun PanelAnalistaScreen(
                     item {
                         TarjetaApartadoAnalista(
                             titulo = "Gestión de siniestros",
-                            descripcion = "Asigna o reasigna liquidadores a los casos ingresados",
+                            descripcion = "Revisa casos, asigna liquidadores y administra comentarios",
                             icono = Icons.AutoMirrored.Filled.Assignment,
                             colorAcento = Primario,
                             colorFondoSuave = Color(0xFFDBEAFE),
@@ -204,20 +210,6 @@ fun PanelAnalistaScreen(
                             colorEtiquetaTexto = if (ui.sinAsignarCount > 0) Color(0xFFB45309) else Color(0xFF15803D),
                             colorEtiquetaFondo = if (ui.sinAsignarCount > 0) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
                             onClick = { viewModel.cambiarSeccion(SeccionAnalista.SINIESTROS) }
-                        )
-                    }
-
-                    item {
-                        TarjetaApartadoAnalista(
-                            titulo = "Cambios de estado",
-                            descripcion = "Evalúa los avances de etapa solicitados por liquidadores",
-                            icono = Icons.Default.SwapHoriz,
-                            colorAcento = Color(0xFFD97706),
-                            colorFondoSuave = Color(0xFFFEF3C7),
-                            etiquetaEstado = if (ui.solicitudesEstado.isNotEmpty()) "${ui.solicitudesEstado.size} pendiente(s)" else "Al día",
-                            colorEtiquetaTexto = if (ui.solicitudesEstado.isNotEmpty()) Color(0xFFB45309) else Color(0xFF15803D),
-                            colorEtiquetaFondo = if (ui.solicitudesEstado.isNotEmpty()) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
-                            onClick = { viewModel.cambiarSeccion(SeccionAnalista.ESTADOS) }
                         )
                     }
 
@@ -232,6 +224,20 @@ fun PanelAnalistaScreen(
                             colorEtiquetaTexto = if (ui.solicitudesPendientes.isNotEmpty()) Color(0xFF1D4ED8) else Color(0xFF15803D),
                             colorEtiquetaFondo = if (ui.solicitudesPendientes.isNotEmpty()) Color(0xFFDBEAFE) else Color(0xFFDCFCE7),
                             onClick = { viewModel.cambiarSeccion(SeccionAnalista.CUENTAS) }
+                        )
+                    }
+
+                    item {
+                        TarjetaApartadoAnalista(
+                            titulo = "Cambios de estado",
+                            descripcion = "Evalúa los avances de etapa solicitados por liquidadores",
+                            icono = Icons.Default.SwapHoriz,
+                            colorAcento = Color(0xFFD97706),
+                            colorFondoSuave = Color(0xFFFEF3C7),
+                            etiquetaEstado = if (ui.solicitudesEstado.isNotEmpty()) "${ui.solicitudesEstado.size} pendiente(s)" else "Al día",
+                            colorEtiquetaTexto = if (ui.solicitudesEstado.isNotEmpty()) Color(0xFFB45309) else Color(0xFF15803D),
+                            colorEtiquetaFondo = if (ui.solicitudesEstado.isNotEmpty()) Color(0xFFFEF3C7) else Color(0xFFDCFCE7),
+                            onClick = { viewModel.cambiarSeccion(SeccionAnalista.ESTADOS) }
                         )
                     }
 
@@ -300,7 +306,11 @@ fun PanelAnalistaScreen(
                         items(ui.siniestrosFiltrados, key = { it.numero }) { siniestro ->
                             TarjetaSiniestroAnalista(
                                 siniestro = siniestro,
-                                onAsignarClick = { siniestroAAsignar = siniestro }
+                                onAsignarClick = { siniestroAAsignar = siniestro },
+                                onVerComentariosClick = {
+                                    numeroSiniestroComentarios = siniestro.numero
+                                    viewModel.abrirComentarios(siniestro.numero)
+                                }
                             )
                         }
                     }
@@ -398,9 +408,24 @@ fun PanelAnalistaScreen(
             siniestro = target,
             liquidadores = ui.liquidadores,
             onDismiss = { siniestroAAsignar = null },
-            onConfirmar = { idLiquidadorSeleccionado ->
-                viewModel.asignarLiquidador(target.numero, idLiquidadorSeleccionado)
+            onConfirmar = { idLiquidadorSeleccionado, observacion ->
+                viewModel.asignarLiquidador(target.numero, idLiquidadorSeleccionado, observacion)
                 siniestroAAsignar = null
+            }
+        )
+    }
+
+    numeroSiniestroComentarios?.let { numero ->
+        DialogoComentariosAnalista(
+            numeroSiniestro = numero,
+            cargando = ui.cargandoComentarios,
+            detalle = ui.detalleComentarios,
+            onEliminarComentario = { idDocumento ->
+                viewModel.eliminarComentario(numero, idDocumento)
+            },
+            onDismiss = {
+                numeroSiniestroComentarios = null
+                viewModel.cerrarComentarios()
             }
         )
     }
@@ -787,7 +812,8 @@ private fun TarjetaResumenAnalista(
 @Composable
 private fun TarjetaSiniestroAnalista(
     siniestro: SiniestroAdmin,
-    onAsignarClick: () -> Unit
+    onAsignarClick: () -> Unit,
+    onVerComentariosClick: () -> Unit
 ) {
     val sinAsignar = siniestro.liquidadorId == null
     val estaCerrado = siniestro.estado.equals("Cerrado", ignoreCase = true)
@@ -827,10 +853,29 @@ private fun TarjetaSiniestroAnalista(
             }
 
             Text(
-                text = "${siniestro.tipo} · Placa ${siniestro.placa.ifBlank { "N/A" }}",
+                text = buildString {
+                    append(siniestro.tipo)
+                    if (siniestro.placa.isNotBlank()) append(" · Placa ${siniestro.placa}")
+                    if (siniestro.fecha.isNotBlank()) append(" · ${siniestro.fecha}")
+                },
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            if (siniestro.descripcion.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Motivo: ${siniestro.descripcion}",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -856,39 +901,193 @@ private fun TarjetaSiniestroAnalista(
                     )
                 }
 
-                if (!estaCerrado) {
-                    if (sinAsignar) {
-                        Button(
-                            onClick = onAsignarClick,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AssignmentInd,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Asignar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    } else {
-                        TextButton(
-                            onClick = onAsignarClick,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "Reasignar",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onVerComentariosClick,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Text("Comentarios", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    if (!estaCerrado) {
+                        if (sinAsignar) {
+                            Button(
+                                onClick = onAsignarClick,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AssignmentInd,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Asignar", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            TextButton(
+                                onClick = onAsignarClick,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Reasignar",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DialogoComentariosAnalista(
+    numeroSiniestro: String,
+    cargando: Boolean,
+    detalle: DetalleSiniestro?,
+    onEliminarComentario: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Comentarios · $numeroSiniestro",
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        },
+        text = {
+            if (cargando) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else if (detalle == null) {
+                Text(
+                    text = "No se pudo obtener el detalle de comentarios.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (detalle.comentario.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Motivo del asegurado:",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = detalle.comentario,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Observaciones y documentos enviados (${detalle.documentos.size}):",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    if (detalle.documentos.isEmpty()) {
+                        Text(
+                            text = "No hay comentarios ni documentos solicitados en este caso.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        detalle.documentos.forEach { doc ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                ),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = doc.nombre,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (!doc.descripcion.isNullOrBlank()) {
+                                            Text(
+                                                text = doc.descripcion,
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = if (doc.recibido) "Estado: Recibido" else "Estado: Pendiente",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (doc.recibido) Exito else Color(0xFFB45309)
+                                        )
+                                    }
+
+                                    if (doc.id > 0L) {
+                                        IconButton(onClick = { onEliminarComentario(doc.id) }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Eliminar comentario",
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = Primario, fontWeight = FontWeight.Bold)
+            }
+        }
+    )
 }
 
 @Composable
@@ -916,9 +1115,11 @@ private fun DialogoAsignarLiquidadorAnalista(
     siniestro: SiniestroAdmin,
     liquidadores: List<Usuario>,
     onDismiss: () -> Unit,
-    onConfirmar: (Long) -> Unit
+    onConfirmar: (Long, String) -> Unit
 ) {
     var seleccionadoId by remember { mutableStateOf(siniestro.liquidadorId ?: liquidadores.firstOrNull()?.id) }
+    var observacion by remember { mutableStateOf("") }
+    val maxCaracteres = 180
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -970,12 +1171,29 @@ private fun DialogoAsignarLiquidadorAnalista(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                OutlinedTextField(
+                    value = observacion,
+                    onValueChange = { if (it.length <= maxCaracteres) observacion = it },
+                    label = { Text("Observación única de confirmación (opcional)") },
+                    placeholder = { Text("Ej: Caso validado, prioridad normal") },
+                    minLines = 2,
+                    supportingText = {
+                        Text(
+                            text = "1 mensaje por asignación · ${observacion.length}/$maxCaracteres",
+                            fontSize = 11.sp
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {
             TextButton(
                 enabled = seleccionadoId != null,
-                onClick = { seleccionadoId?.let(onConfirmar) }
+                onClick = { seleccionadoId?.let { id -> onConfirmar(id, observacion) } }
             ) {
                 Text("Confirmar", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
             }

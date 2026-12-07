@@ -89,9 +89,14 @@ val clasesDominioYValidaciones = files({
     }
 })
 
-val datosEjecucionJacoco = fileTree(layout.buildDirectory.get()) {
-    include("**/*.exec", "**/*.ec")
-}
+val datosEjecucionJacoco = files(
+    fileTree(layout.buildDirectory.dir("outputs/unit_test_code_coverage/debugUnitTest")) {
+        include("**/*.exec", "**/*.ec")
+    },
+    fileTree(layout.buildDirectory.dir("jacoco")) {
+        include("**/*.exec", "**/*.ec")
+    }
+)
 
 tasks.register<JacocoReport>("jacocoTestReport") {
     dependsOn("testDebugUnitTest")

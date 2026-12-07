@@ -11,7 +11,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -24,12 +27,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cl.duocuc.miregistro.R
+import cl.duocuc.miregistro.model.Documento
 import cl.duocuc.miregistro.model.Siniestro
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetalleSiniestroScreen(
     siniestro: Siniestro,
+    documentos: List<Documento> = emptyList(),
     onVolver: () -> Unit,
     onAdjuntarEvidencia: () -> Unit,
     modifier: Modifier = Modifier
@@ -58,7 +63,12 @@ fun DetalleSiniestroScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onVolver) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Volver", tint = colorTextPrincipal, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Default.ArrowBack,
+                            contentDescription = "Volver",
+                            tint = colorTextPrincipal,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 },
                 actions = {
@@ -75,8 +85,9 @@ fun DetalleSiniestroScreen(
                 .padding(innerPadding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            // 1. Tarjeta resumen + Motivo declarado por el asegurado
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -115,11 +126,21 @@ fun DetalleSiniestroScreen(
                     Row(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Cliente / Asegurado", fontSize = 11.sp, color = colorTextSecundario)
-                            Text(siniestro.aseguradoNombre, fontSize = 14.sp, color = colorTextPrincipal, fontWeight = FontWeight.Medium)
+                            Text(
+                                siniestro.aseguradoNombre,
+                                fontSize = 14.sp,
+                                color = colorTextPrincipal,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Vehículo / Tipo", fontSize = 11.sp, color = colorTextSecundario)
-                            Text(siniestro.tipoSiniestro, fontSize = 14.sp, color = colorTextPrincipal, fontWeight = FontWeight.Medium)
+                            Text(
+                                siniestro.tipoSiniestro,
+                                fontSize = 14.sp,
+                                color = colorTextPrincipal,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
 
@@ -137,9 +158,9 @@ fun DetalleSiniestroScreen(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                             ),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -154,16 +175,16 @@ fun DetalleSiniestroScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Column {
                                     Text(
-                                        text = "Observación del liquidador:",
+                                        text = "Motivo del siniestro declarado:",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = siniestro.comentario,
                                         fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -172,6 +193,142 @@ fun DetalleSiniestroScreen(
                 }
             }
 
+            // 2. Comentarios y solicitudes del Liquidador / Equipo
+            if (documentos.isNotEmpty()) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Observaciones y documentos solicitados",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colorTextPrincipal
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                            ) {
+                                Text(
+                                    text = "${documentos.size}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+
+                        documentos.forEach { doc ->
+                            val fondoEstado = if (doc.recibido) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+                            val textoEstado = if (doc.recibido) Color(0xFF15803D) else Color(0xFFB45309)
+
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (doc.recibido) {
+                                        Color(0xFFDCFCE7).copy(alpha = 0.30f)
+                                    } else {
+                                        Color(0xFFFEF3C7).copy(alpha = 0.35f)
+                                    }
+                                ),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (doc.recibido) Color(0xFF15803D).copy(alpha = 0.25f)
+                                    else Color(0xFFD97706).copy(alpha = 0.35f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (doc.recibido) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                                contentDescription = null,
+                                                tint = textoEstado,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = doc.nombre,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colorTextPrincipal
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = fondoEstado
+                                        ) {
+                                            Text(
+                                                text = if (doc.recibido) "Recibido" else "Pendiente",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = textoEstado,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (!doc.descripcion.isNullOrBlank()) {
+                                        Text(
+                                            text = "Comentario del liquidador: ${doc.descripcion}",
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    if (!doc.recibido) {
+                                        OutlinedButton(
+                                            onClick = onAdjuntarEvidencia,
+                                            shape = RoundedCornerShape(8.dp),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier.align(Alignment.End)
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Subir archivo solicitado", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Línea de tiempo de seguimiento
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Seguimiento del caso", fontSize = 18.sp, color = colorTextPrincipal, fontWeight = FontWeight.Bold)
                 Text("Consulta el avance de tu siniestro en tiempo real", fontSize = 12.sp, color = colorTextSecundario)
@@ -252,6 +409,7 @@ fun DetalleSiniestroScreen(
                 }
             }
 
+            // 4. Tarjeta inferior para adjuntar evidencia libre
             Card(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

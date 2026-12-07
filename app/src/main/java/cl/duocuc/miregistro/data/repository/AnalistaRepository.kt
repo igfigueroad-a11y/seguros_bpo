@@ -7,19 +7,24 @@ import cl.duocuc.miregistro.data.SiniestroAdmin
 import cl.duocuc.miregistro.data.SolicitudCambioEstado
 import cl.duocuc.miregistro.data.SolicitudRegistro
 import cl.duocuc.miregistro.data.remote.AnalistaApi
+import cl.duocuc.miregistro.data.remote.LiquidadorApi
 import cl.duocuc.miregistro.data.remote.RetrofitClient
+import cl.duocuc.miregistro.data.remote.aDetalleSiniestro
 import cl.duocuc.miregistro.data.remote.dto.AsignarLiquidadorRequestDto
 import cl.duocuc.miregistro.data.remote.dto.AutorizarAseguradoRequestDto
 import cl.duocuc.miregistro.data.remote.dto.ConfirmarSiniestroRequestDto
 import cl.duocuc.miregistro.data.remote.dto.LiquidadorResumenDto
 import cl.duocuc.miregistro.data.remote.dto.SiniestroAnalistaDto
 import cl.duocuc.miregistro.data.remote.dto.UsuarioRemotoDto
+import cl.duocuc.miregistro.model.DetalleSiniestro
 import cl.duocuc.miregistro.model.Usuario
 import org.json.JSONObject
+import retrofit2.HttpException
 
 class AnalistaRepository(
     context: Context,
     private val api: AnalistaApi = RetrofitClient.analistaApi,
+    private val liquidadorApi: LiquidadorApi = RetrofitClient.liquidadorApi,
     private val tokenProvider: () -> String? = {
         SesionPreferencias(context).leerToken().ifBlank { SesionUsuario.token }
     }
@@ -68,18 +73,59 @@ class AnalistaRepository(
         }
     }
 
-    suspend fun asignarLiquidador(numeroSiniestro: String, idLiquidador: Long): Boolean {
-        return confirmarYAsignarLiquidador(numeroSiniestro, idLiquidador) == null
+    suspend fun obtenerDetalleComentarios(numeroSiniestro: String): DetalleSiniestro? {
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return null
+        return runCatching {
+            liquidadorApi.detalle(
+                authorization = RetrofitClient.bearer(token),
+                numero = numeroSiniestro.trim().uppercase()
+            ).aDetalleSiniestro()
+        }.getOrNull()
+    }
+
+    suspend fun eliminarComentario(numeroSiniestro: String, idDocumento: Long): String? {
+        val token = tokenProvider().orEmpty()
+        if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
+        return try {
+            liquidadorApi.eliminarDocumento(
+                authorization = RetrofitClient.bearer(token),
+                numero = numeroSiniestro.trim().uppercase(),
+                idDocumento = idDocumento
+            )
+            null
+        } catch (e: HttpException) {
+            extraerMensajeError(
+                raw = e.response()?.errorBody()?.string(),
+                fallback = "No se pudo eliminar el comentario (${e.code()})"
+            )
+        } catch (e: Exception) {
+            e.message ?: "No se pudo conectar para eliminar el comentario"
+        }
+    }
+
+    suspend fun asignarLiquidador(
+        numeroSiniestro: String,
+        idLiquidador: Long,
+        observacion: String = ""
+    ): Boolean {
+        return confirmarYAsignarLiquidador(
+            numeroSiniestro = numeroSiniestro,
+            idLiquidador = idLiquidador,
+            observacion = observacion
+        ) == null
     }
 
     suspend fun confirmarYAsignarLiquidador(
         numeroSiniestro: String,
         idLiquidador: Long,
-        estadoActual: String? = null
+        estadoActual: String? = null,
+        observacion: String = ""
     ): String? {
         val token = tokenProvider().orEmpty()
         if (token.isBlank()) return "Sesión expirada. Vuelve a iniciar sesión."
         val bearer = RetrofitClient.bearer(token)
+        val observacionUnica = observacion.trim().take(180).ifBlank { "Confirmado por analista" }
 
         return try {
             val requiereConfirmacion = when {
@@ -96,7 +142,7 @@ class AnalistaRepository(
                     numero = numeroSiniestro,
                     request = ConfirmarSiniestroRequestDto(
                         aprobado = true,
-                        observacion = "Confirmado por analista"
+                        observacion = observacionUnica
                     )
                 )
                 if (!resConfirmar.isSuccessful) {

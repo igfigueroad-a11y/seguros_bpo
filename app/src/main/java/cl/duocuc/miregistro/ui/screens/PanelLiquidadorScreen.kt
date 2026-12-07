@@ -271,9 +271,17 @@ fun PanelLiquidadorScreen(
                                 d = detalle,
                                 estadoSolicitado = solicitudesPendientes[detalle.numero],
                                 mensaje = ui.mensaje,
-                                onGuardarEstado = { nuevoEstado -> viewModel.guardarEstado(nuevoEstado) },
-                                onEnviarComentario = { comentario -> viewModel.enviarComentario(comentario) },
-                                onSolicitarDocumento = viewModel::solicitarDocumento
+                                onGuardarEstado = { nuevoEstado ->
+                                    viewModel.guardarEstado(
+                                        nuevoEstado
+                                    )
+                                },
+                                onSolicitarDocumento = { tipoDocumento, comentarioLiquidador ->
+                                    viewModel.solicitarDocumento(
+                                        tipoDocumento,
+                                        comentarioLiquidador
+                                    )
+                                }
                             )
                         }
                     }
